@@ -82,6 +82,35 @@ const global = [
  place('Mendoza','Argentina',350,'Fue la base desde la que se preparó el Ejército de los Andes.'),
  special('Impuesto patrimonial','tax',100), repriced('Buenos Aires',400),
 ];
+const worldPlace = (name,country,price) => ({name,country,price,type:'city',era:'Potencias Mundiales',
+ baseRent:Math.max(4,Math.floor(price/12)),buildingCost:Math.ceil(price/2),mortgageValue:Math.floor(price/2),
+ rents:[1,2,5,15,35,60,90].map(multiplier=>Math.max(4,Math.floor(price/12))*multiplier)});
+const worldHub = (name,country) => ({name,country,price:350,type:'hub'});
+const worldService = name => ({name,price:250,type:'service'});
+const robbery = special('Robo estratégico','robbery');
+const loan = special('Préstamo bancario','loan');
+const world = [
+ start,worldPlace('Tiwanaku','Bolivia',60),fund,worldPlace('Sucre','Bolivia',80),worldPlace('La Paz','Bolivia',100),
+ special('Impuesto municipal','tax',150),worldPlace('Cusco','Perú',120),worldPlace('Arequipa','Perú',140),
+ worldHub('El Alto','Bolivia'),worldPlace('Lima','Perú',160),news,
+ worldPlace('Santa Marta','Colombia',180),worldPlace('Cartagena','Colombia',200),worldService('Empresa de electricidad'),
+ worldPlace('Bogotá','Colombia',220),worldPlace('Medellín','Colombia',240),
+ jail,worldPlace('Putre','Chile',260),news,worldPlace('Valparaíso','Chile',280),worldPlace('Maipú','Chile',300),
+ worldService('Empresa de agua'),worldPlace('Córdoba','Argentina',320),worldPlace('Mendoza','Argentina',340),
+ worldHub('Santiago','Chile'),worldPlace('Buenos Aires','Argentina',360),loan,
+ worldPlace('Oaxaca','México',380),worldPlace('Guanajuato','México',400),robbery,
+ worldPlace('Ciudad de México','México',420),worldPlace('Mérida','México',440),
+ rest,worldPlace('Salvador','Brasil',460),fund,worldPlace('Río de Janeiro','Brasil',480),worldPlace('Brasilia','Brasil',500),
+ worldService('Empresa de gas'),worldPlace('Madrid','España',520),worldPlace('Barcelona','España',540),
+ worldHub('Barajas','España'),worldPlace('Sevilla','España',560),news,
+ worldPlace('Berlín','Alemania',580),worldPlace('Múnich','Alemania',600),robbery,
+ worldPlace('Hamburgo','Alemania',620),worldPlace('Colonia','Alemania',640),
+ arrest,worldPlace('Moscú','Rusia',660),loan,worldPlace('San Petersburgo','Rusia',680),worldPlace('Kazán','Rusia',700),
+ worldService('Empresa de telecomunicaciones'),worldPlace('Pekín','China',720),worldPlace('Shanghái','China',740),
+ worldHub('Pekín Capital','China'),worldPlace('Cantón','China',760),worldPlace('Chengdu','China',780),news,
+ worldPlace('Nueva York','Estados Unidos',800),special('Impuesto patrimonial','tax',200),
+ worldPlace('Chicago','Estados Unidos',850),worldPlace('Los Ángeles','Estados Unidos',900)
+];
 function countryGroups(board) {
  const countries=[...new Set(board.filter(tile=>tile.type==='city').map(tile=>tile.country))];
  const groups=new Map(countries.map((name,index)=>[name,index]));
@@ -89,10 +118,11 @@ function countryGroups(board) {
   if(tile.type==='city')return {...tile,group:groups.get(tile.country)};
   if(tile.type==='hub')return {...tile,group:countries.length};
   if(tile.type==='service')return {...tile,group:countries.length+1};
-  return tile;
+  return {...tile};
  });
 }
 module.exports = {
  classic:countryGroups(classic),
- global:countryGroups(global)
+ global:countryGroups(global),
+ world:countryGroups(world)
 };

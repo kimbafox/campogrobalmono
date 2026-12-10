@@ -12,7 +12,7 @@ types['imagenes/logo.png']='image/png';
 for(const name of ['salida','carcel','vacaciones','ir-carcel'])types['imagenes/'+name+'.svg']='image/svg+xml';
 for(const token of game.tokens)types['jugadores/'+token.id+'.png']='image/png';
 const files = Object.fromEntries(Object.keys(types).map(name=>[name,readFileSync(join(__dirname,'..','frontend',name))]));
-for(const code of ['bo','co','cl','ar','pe','mx','py','uy','ec','ve','br','pa','cr','ni','hn','sv','gt','cu','do','ht','jm','ca','us','de','es','fr','it','pt']){
+for(const code of ['bo','co','cl','ar','pe','mx','py','uy','ec','ve','br','pa','cr','ni','hn','sv','gt','cu','do','ht','jm','ca','us','de','es','fr','it','pt','ru','cn']){
  const name='banderas/'+code+'.svg';
  types[name]='image/svg+xml';
  files[name]=readFileSync(join(__dirname,'..','node_modules','flag-icons','flags','4x3',code+'.svg'));
@@ -63,7 +63,7 @@ const timer=setInterval(()=>{
 timer.unref();
 function view(r,p) {
  const {decks,random,password,reconnectPause,revokedTokens,hadMultiple,...publicRoom}=r;
- return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards[r.rules.map].map(({name,type,country,group})=>({name,type,country,group})):undefined,
+ return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, maxPlayers:game.capacities[r.rules.map], reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards[r.rules.map].map(({name,type,country,group})=>({name,type,country,group})):undefined,
   currency:game.currency, mortgageLimit:game.mortgageLimit, tokenCatalog:game.tokens, players:r.players.map(({blocked,friends,seen,pendingDebt,...q})=>({...q,online:Date.now()-seen<12000,away:Date.now()-seen>=game.reconnectGrace,reconnectUntil:Date.now()-seen>=12000?seen+game.reconnectGrace:undefined,debtPending:!!pendingDebt})),
   chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
   offers:r.offers,
@@ -74,7 +74,7 @@ function roomSummary(r) {
  const players=r.players.filter(p=>!p.departed);
  return {code:r.code,host:players.find(p=>p.id===r.host).name,players:players.map(({name,icon,color})=>({name,icon,color})),
   protected:!!r.password,status:r.phase==='lobby'?'waiting':r.phase==='finished'?'finished':'playing',
-  joinable:r.phase==='lobby'&&players.length<8,
+  maxPlayers:game.capacities[map],joinable:r.phase==='lobby'&&players.length<game.capacities[map],
   rules:{map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}};
 }
 function reply(res,status,data) {
@@ -119,7 +119,7 @@ const server=http.createServer(async(req,res)=>{
     if(password&&password.length<4)throw new Error('La contraseña debe tener entre 4 y 64 caracteres.');
     let code;
     do {code=randomBytes(4).toString('hex').slice(0,6).toUpperCase();} while(rooms.has(code)||closedRooms.has(code));
-    r=game.room(code);
+    r=game.room(code,d.map);
     if(password){const salt=randomBytes(16);r.password={salt,hash:await derivePassword(password,salt,32)};}
    }
    if(!r) throw new Error('No encontramos esa sala.');

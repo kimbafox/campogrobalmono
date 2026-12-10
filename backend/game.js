@@ -3,7 +3,7 @@ const boards = require('./board');
 const currency = {name:'dólares', symbol:'$'};
 const mortgageLimit = 5;
 const money = amount => amount.toLocaleString('es')+' '+currency.name;
-const colors = ['#fb7185','#38bdf8','#facc15','#4ade80','#c084fc','#fb923c','#2dd4bf','#e2e8f0'];
+const colors = ['#fb7185','#38bdf8','#facc15','#4ade80','#c084fc','#fb923c','#2dd4bf','#e2e8f0','#f472b6','#a3e635','#818cf8','#fbbf24'];
 const tokens = [
  {id:'ficha_rosa',name:'Ficha rosa'}, {id:'ficha_azul',name:'Ficha azul'},
  {id:'ficha_amarillo',name:'Ficha amarilla'}, {id:'ficha_verde',name:'Ficha verde'},
@@ -19,6 +19,8 @@ const tokens = [
  {id:'peon_orco',name:'Orco'}, {id:'peon_soldado_azul',name:'Soldado azul'}
 ];
 const defaults = {map:'classic', auction:true, even:true, mortgage:true, teams:false, jackpot:false, doubleStart:false, tradeOutside:true, cash:1500, clock:60, jailBail:50};
+const capacities = {classic:6,global:8,world:12};
+const mapEconomy = map => map==='world'?{cash:3500,jailBail:100}:{cash:1500,jailBail:50};
 const reconnectGrace = 180000;
 const offline = (p,now) => Number.isFinite(p.seen) && now-p.seen>=reconnectGrace;
 const cardSets = {
@@ -58,11 +60,14 @@ const begin = (r,now=Date.now()) => {
  else setPhase(r,'roll');
  log(r,'Turno de '+p.name+'.');
 };
-function room(code) {return {code,players:[],rules:{...defaults},phase:'lobby',log:[],chat:[],chatSequence:0,offers:[],announcements:[],announcementSequence:0,pot:0,turn:0,sequence:0,random:randomInt};}
+function room(code,map='classic') {
+ assert(Object.hasOwn(boards,map),'Mapa no disponible.');
+ return {code,players:[],rules:{...defaults,...mapEconomy(map),map},phase:'lobby',log:[],chat:[],chatSequence:0,offers:[],announcements:[],announcementSequence:0,pot:0,turn:0,sequence:0,random:randomInt};
+}
 function add(r,id,data,stats) {
- assert(r.phase==='lobby'&&r.players.length<8,'Sala llena o partida empezada.');
+ assert(r.phase==='lobby'&&r.players.length<capacities[r.rules.map],'Sala llena o partida empezada.');
  const color=colors.find(c=>!r.players.some(q=>q.color===c));
- const p={id,name:'',color,icon:null,team:0, cash:r.rules.cash,pos:0,jail:0,vacation:0,cards:0,cardDecks:[],reserve:30,stats, friends:[],blocked:[]};
+ const p={id,name:'',color,icon:null,team:0, cash:r.rules.cash,pos:0,jail:0,vacation:0,cards:0,cardDecks:[],reserve:30,stats, friends:[],blocked:[],laps:0,loan:null};
  customize(r,p,data); r.players.push(p); if(!r.host)r.host=p.id;
  log(r,p.name+' entró en la sala.'); return p;
 }
@@ -121,10 +126,10 @@ function rent(r,i,dice) {
  const t=r.board[i], a=r.assets[i], p=player(r,a.owner);
  if(!p || a.mortgage || p.jail) return 0;
  const count=group(r,i).filter(j=>own(r,p,j)).length;
- if(t.type==='hub') return 25*2**(count-1);
- if(t.type==='service') return dice*(count>=2?10:4);
- const base=Math.max(4,Math.floor(t.price/12));
- const complete=group(r,i).every(j=>r.assets[j].owner && allied(r,p,player(r,r.assets[j].owner)));
+ if(t.type==='hub') return (r.rules.map==='world'?50:25)*2**(count-1);
+ if(t.type==='service') return dice*(r.rules.map==='world'?count*4:count>=2?10:4);
+ const base=t.baseRent||Math.max(4,Math.floor(t.price/12));
+ const complete=group(r,i).every(j=>r.assets[j].owner&&(r.rules.map==='world'?own(r,p,j):allied(r,p,player(r,r.assets[j].owner))));
  return base*[complete?2:1,5,15,35,60,90][a.level];
 }
 function nextTurn(r,now) {
@@ -171,12 +176,13 @@ function announceOwnership(r,before,purchase) {
 }
 function bankrupt(r,p,creditor) {
  const teammate=r.rules.teams&&alive(r).find(q=>q!==p&&allied(r,p,q));
- const recipient=teammate||creditor;
- for(const a of r.assets)if(a.owner===p.id)releaseAsset(a);
+ const recipient=r.rules.map==='world'?creditor:teammate||creditor;
+ for(const a of r.assets)if(a.owner===p.id){if(r.rules.map==='world'&&creditor)a.owner=creditor.id;else releaseAsset(a);}
  if(recipient) {recipient.cash+=p.cash; recipient.cards+=p.cards;recipient.cardDecks.push(...p.cardDecks);}
  else for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
  p.cardDecks=[];
  p.cash=0; p.cards=0; p.out=true; r.debt=null;
+ if(p.loan&&p.loan.status!=='paid')p.loan.status='defaulted';
  r.offers=r.offers.filter(o=>o.from!==p.id&&o.to!==p.id);
  log(r,p.name+' se declaró en quiebra.');
  const survivors=alive(r);
@@ -184,8 +190,8 @@ function bankrupt(r,p,creditor) {
   r.winners=survivors.map(q=>q.id); setPhase(r,'finished'); log(r,'Victoria de '+survivors.map(q=>q.name).join(' y ')+'.');
  } else finishTurn(r);
 }
-function pay(r,p,amount,to,next='end',pot=false) {
- if(p.cash<amount) {r.debt={amount,to:to?.id,pot,next,pausedAt:Date.now()}; setPhase(r,'debt'); return;}
+function pay(r,p,amount,to,next='end',pot=false,reason='Pago pendiente') {
+ if(p.cash<amount) {r.debt={id:++r.sequence,amount,to:to?.id,pot,next,reason,pausedAt:Date.now()}; setPhase(r,'debt'); return;}
  p.cash-=amount;
  if(to) {to.cash+=amount;log(r,p.name+' pagó '+money(amount)+' a '+to.name+'.');}
  else if(pot&&r.rules.jackpot) r.pot+=amount;
@@ -195,9 +201,17 @@ function jail(r,p) {p.pos=r.board.findIndex(t=>t.type==='jail'); p.jail=3;p.move
 function move(r,p,steps) {
  const from=p.pos, destination=((from+steps)%r.board.length+r.board.length)%r.board.length;
  if(steps>0&&from+steps>=r.board.length) {
-  const salary=destination===0&&r.rules.doubleStart?400:200;
-  p.cash+=salary;log(r,p.name+' cobró '+money(salary)+(destination===0?' al caer en Salida.':' al pasar por Salida.'));
   const crossings=Math.floor((from+steps)/r.board.length), expired=[];
+  const salary=(r.rules.map==='world'?400:200)*(destination===0&&r.rules.doubleStart?2:1);
+  p.cash+=salary*crossings;log(r,p.name+' cobró '+money(salary*crossings)+(destination===0?' al caer en Salida.':' al pasar por Salida.'));
+  if(r.rules.map==='world'){
+   p.laps+=crossings;
+   if(p.loan?.status==='active'){
+    p.loan.remainingLaps=Math.max(0,p.loan.dueLap-p.laps);
+    if(!p.loan.remainingLaps){p.loan.status='due';log(r,'Venció el préstamo de '+p.name+'.');}
+    else if(p.loan.remainingLaps===1)log(r,'A '+p.name+' le queda una vuelta para pagar su préstamo.');
+   }
+  }
   r.assets.forEach((asset,i)=>{
    if(asset.owner!==p.id||!asset.mortgage)return;
    asset.mortgageLaps+=crossings;
@@ -216,6 +230,16 @@ function move(r,p,steps) {
  for(let i=1;i<=Math.abs(steps);i++)movement.path.push((from+Math.sign(steps)*i+r.board.length)%r.board.length);
  p.pos=destination;
 }
+function moveAndLand(r,p,steps,sum) {
+ move(r,p,steps);
+ if(p.loan?.status==='due'){
+  const loan=p.loan;
+  pay(r,p,loan.balance,null,'land',false,'Préstamo vencido');
+  if(r.phase==='debt'){r.debt.loanId=loan.id;r.debt.sum=sum;return;}
+  loan.balance=0;loan.status='paid';log(r,p.name+' pagó su préstamo vencido.');
+ }
+ land(r,p,sum);
+}
 function shuffle(r,cards) {
  const deck=cards.slice();
  for(let i=deck.length-1;i>0;i--){const j=r.random(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
@@ -228,17 +252,17 @@ function draw(r,p,type,sum) {
  announce(r,{player:p.id,card:{deck:r.lastCard.deck,text:card.text}});
  log(r,p.name+' · '+(type==='news'?'Suerte':'Arca comunal')+': '+card.text);
  if(card.effect==='receive')p.cash+=card.amount;
- else if(card.effect==='fine'||card.effect==='pay')pay(r,p,card.amount,null,'end',card.effect==='fine');
+ else if(card.effect==='fine'||card.effect==='pay')pay(r,p,card.amount,null,'end',card.effect==='fine','Carta: '+card.text);
  else if(card.effect==='repairs'){
   const amount=r.assets.reduce((total,a)=>total+(a.owner===p.id?(a.level===5?card.hotel:a.level*card.house):0),0);
-  log(r,'Total de mantenimiento: '+money(amount)+'.');pay(r,p,amount,null);
+  log(r,'Total de mantenimiento: '+money(amount)+'.');pay(r,p,amount,null,'end',false,'Mantenimiento de edificios');
  }else if(card.effect==='jail')jail(r,p);
  else if(['start','city','back'].includes(card.effect)){
   let steps;
   if(card.effect==='back')steps=-3;
   else if(card.effect==='start')steps=r.board.length-p.pos;
   else {steps=1;while(r.board[(p.pos+steps)%r.board.length].type!=='city')steps++;}
-  move(r,p,steps);land(r,p,sum);
+  moveAndLand(r,p,steps,sum);
  }
 }
 function land(r,p,sum) {
@@ -246,7 +270,7 @@ function land(r,p,sum) {
  if(t.price) {
   if(!a.owner) setPhase(r,'buy');
   else if(!allied(r,p,player(r,a.owner))) {
-   const amount=rent(r,i,sum); if(amount) {const owner=player(r,a.owner);log(r,p.name+' debe '+money(amount)+' de alquiler a '+owner.name+'.');pay(r,p,amount,owner);}
+   const amount=rent(r,i,sum); if(amount) {const owner=player(r,a.owner);log(r,p.name+' debe '+money(amount)+' de alquiler a '+owner.name+'.');pay(r,p,amount,owner,'end',false,'Alquiler de '+t.name);}
   }
  } else if(t.type==='arrest') jail(r,p);
  else if(t.type==='rest') {
@@ -254,11 +278,12 @@ function land(r,p,sum) {
   log(r,p.name+' recibió '+money(150)+' en Vacaciones y perderá su próximo turno.');
   if(r.rules.jackpot&&r.pot){log(r,p.name+' ganó el bote de '+money(r.pot)+'.');p.cash+=r.pot;r.pot=0;}
  }
- else if(t.type==='tax') {log(r,'Impuesto a '+p.name+' por '+money(t.amount)+'.');pay(r,p,t.amount,null,'end',true);}
+ else if(t.type==='tax') {log(r,'Impuesto a '+p.name+' por '+money(t.amount)+'.');pay(r,p,t.amount,null,'end',true,t.name);}
  else if(t.type==='news'||t.type==='fund')draw(r,p,t.type,sum);
+ else if(t.type==='robbery'||t.type==='loan')setPhase(r,t.type);
 }
 function roll(r,p) {
- r.lastCard=null;
+ r.lastCard=null;r.lastRobbery=null;
  p.movement={from:p.pos,path:[]};
  const d=[r.random(1,7),r.random(1,7)], sum=d[0]+d[1], doubles=d[0]===d[1]; r.dice=d; r.rollId=(r.rollId||0)+1;
  log(r,p.name+' tiró '+d.join(' y ')+'.');
@@ -266,12 +291,12 @@ function roll(r,p) {
   r.extra=false;
   if(doubles) p.jail=0;
   else if(p.jail>1) {p.jail--;setPhase(r,'end'); return;}
-  else {pay(r,p,r.rules.jailBail,null,'release'); if(r.phase==='debt') return;p.jail=0;}
+  else {pay(r,p,r.rules.jailBail,null,'release',false,'Fianza de la cárcel'); if(r.phase==='debt') return;p.jail=0;}
  } else {
   r.extra=doubles;
   if(doubles&&++r.doubles===3) {jail(r,p); return;}
  }
- move(r,p,sum); land(r,p,sum);
+ moveAndLand(r,p,sum);
 }
 function auction(r,i) {
  if(!r.rules.auction){setPhase(r,'end');return;}
@@ -290,8 +315,12 @@ function tick(r,now=Date.now()) {
   r.auction=null; r.deadline=Math.max(r.deadline,now+10000);setPhase(r,'end');
  } else if(r.phase==='debt') {
   const p=active(r);
-  if(offline(p,now)){p.pendingDebt={debt:r.debt,dice:r.dice};r.debt=null;log(r,p.name+' tiene una deuda pendiente hasta su regreso.');finishTurn(r,now);}
- } else if(['roll','buy','end'].includes(r.phase)) {
+  if(offline(p,now)){
+   p.pendingDebt={debt:r.debt,dice:r.dice};
+   r.offers=r.offers.filter(o=>o.kind!=='debt'||o.debtId!==r.debt.id);
+   r.debt=null;log(r,p.name+' tiene una deuda pendiente hasta su regreso.');finishTurn(r,now);
+  }
+ } else if(['roll','buy','end','robbery','loan'].includes(r.phase)) {
   const p=active(r);
   const absent=Number.isFinite(p.seen)&&now-p.seen>=12000;
   if(absent&&!offline(p,now)){
@@ -311,7 +340,7 @@ function tick(r,now=Date.now()) {
 }
 function property(r,p,action,i) {
  const t=r.board[i],a=r.assets[i]; assert(t?.price&&own(r,p,i),'La propiedad debe ser tuya.');
- const set=group(r,i), levels=set.map(j=>r.assets[j].level), cost=Math.ceil(t.price/2), loan=Math.floor(t.price/2), payoff=Math.ceil(loan*1.1);
+ const set=group(r,i), levels=set.map(j=>r.assets[j].level), cost=t.buildingCost||Math.ceil(t.price/2), loan=t.mortgageValue||Math.floor(t.price/2), payoff=Math.ceil(loan*1.1);
  if(action==='build') {
   assert(t.type==='city','Solo puedes construir en terrenos.');
   assert(set.every(j=>own(r,p,j)),'Necesitas poseer personalmente todos los terrenos del país.');
@@ -351,6 +380,19 @@ function exchange(r,p,a,q,b) {
  for(const i of b.ids) r.assets[i].owner=p.id;
  announceOwnership(r,before);
 }
+function resolveDebt(r,p,debt,forgiven=false) {
+ if(Number.isFinite(debt.pausedAt)){
+  const paused=Math.max(0,Date.now()-debt.pausedAt);r.baseEnd+=paused;r.deadline+=paused;
+ }
+ r.offers=r.offers.filter(o=>o.kind!=='debt'||o.debtId!==debt.id);
+ r.debt=null;
+ if(forgiven){setPhase(r,debt.next);log(r,player(r,debt.to).name+' perdonó la deuda de '+p.name+'.');}
+ else pay(r,p,debt.amount,player(r,debt.to),debt.next,debt.pot);
+ if(debt.loanId){p.loan.balance=0;p.loan.status='paid';log(r,p.name+' pagó su préstamo vencido.');}
+ if(debt.next==='land')land(r,p,debt.sum);
+ if(debt.next==='release'){p.jail=0;p.movement={from:p.pos,path:[]};const sum=r.dice[0]+r.dice[1];moveAndLand(r,p,sum,sum);}
+ if(debt.next==='free'){p.jail=0;setPhase(r,'roll');}
+}
 function act(r,p,d) {
  const {action}=d, q=player(r,d.target);
  if(action==='chat') {
@@ -379,9 +421,14 @@ function act(r,p,d) {
    return;
   }
   if(action==='rules') {
-   if(d.map!==undefined)assert(typeof d.map==='string'&&Object.hasOwn(boards,d.map),'Mapa no disponible.');
+   if(d.map!==undefined){
+    assert(typeof d.map==='string'&&Object.hasOwn(boards,d.map),'Mapa no disponible.');
+    assert(r.players.length<=capacities[d.map],'El mapa seleccionado admite hasta '+capacities[d.map]+' jugadores.');
+    if(d.map!==r.rules.map)Object.assign(r.rules,mapEconomy(d.map));
+   }
    for(const key of Object.keys(defaults)) if(typeof defaults[key]==='boolean'&&typeof d[key]==='boolean')r.rules[key]=d[key];
    if(d.map!==undefined)r.rules.map=d.map;
+   if(r.rules.map==='world')Object.assign(r.rules,{even:true,mortgage:true,auction:true});
    if([30,60,90].includes(d.clock))r.rules.clock=d.clock;
    if(Number.isSafeInteger(d.cash)&&d.cash>=100&&d.cash<=10000)r.rules.cash=d.cash;
    if(Number.isSafeInteger(d.jailBail)&&d.jailBail>=0&&d.jailBail<=1000)r.rules.jailBail=d.jailBail;
@@ -403,10 +450,19 @@ function act(r,p,d) {
   assert(r.phase==='auction'&&Date.now()<a.until&&[1,50,100].includes(d.amount)&&d.amount<=p.cash-a.bid,'Puja inválida, subasta cerrada o saldo insuficiente.');
   a.bid+=d.amount;a.leader=p.id;a.until=Date.now()+7000;return;
  }
+ if(action==='debtOffer') {
+  const debt=r.debt,creditor=debt&&player(r,debt.to);
+  assert(r.phase==='debt'&&p===active(r)&&creditor&&!creditor.out&&!creditor.blocked.includes(p.id),'No hay un acreedor disponible para este acuerdo.');
+  assert(r.offers.length<40,'Límite de ofertas alcanzado.');
+  const give=bundle(r,p,{ids:d.ids});
+  assert(give.ids.length>0,'Selecciona al menos una propiedad.');
+  r.offers.push({id:++r.sequence,kind:'debt',debtId:debt.id,amount:debt.amount,from:p.id,to:creditor.id,give,get:{cash:0,cards:0,ids:[]}});
+  log(r,p.name+' ofreció propiedades a '+creditor.name+' para saldar su deuda.');return;
+ }
  if(action==='offer') {
   assert(q&&q!==p&&!q.out&&!q.blocked.includes(p.id)&&(r.rules.tradeOutside||p===active(r)),'Intercambio no disponible.');
   const counter=d.counter&&r.offers.find(o=>o.id===d.counter&&o.to===p.id&&o.from===q.id);
-  assert((!d.counter||counter)&&(counter||r.offers.length<40),'Oferta original no disponible o límite de ofertas alcanzado.');
+  assert((!d.counter||counter&&!counter.kind)&&(counter||r.offers.length<40),'Oferta original no disponible o límite de ofertas alcanzado.');
   const give=bundle(r,p,d.give), get=bundle(r,q,d.get);
   assert(give.cash+give.cards+give.ids.length+get.cash+get.cards+get.ids.length>0,'Añade algo a la oferta.');
   if(counter)r.offers=r.offers.filter(o=>o!==counter);
@@ -415,18 +471,58 @@ function act(r,p,d) {
  if(['accept','decline','cancel'].includes(action)) {
   const o=r.offers.find(x=>x.id===d.id);
   assert(o&&(action==='cancel'?o.from===p.id:o.to===p.id),'Oferta no disponible.');
-  if(action==='accept') {const sender=player(r,o.from); assert(r.rules.tradeOutside||sender===active(r)||p===active(r),'Solo se aceptan tratos con el jugador activo.'); exchange(r,sender,bundle(r,sender,o.give),p,bundle(r,p,o.get));log(r,p.name+' aceptó un intercambio con '+sender.name+'.');}
+  if(action==='accept') {
+   const sender=player(r,o.from);
+   assert(r.rules.tradeOutside||sender===active(r)||p===active(r),'Solo se aceptan tratos con el jugador activo.');
+   if(o.kind==='debt')assert(r.phase==='debt'&&sender===active(r)&&r.debt.id===o.debtId&&r.debt.to===p.id,'La deuda ya no está disponible.');
+   exchange(r,sender,bundle(r,sender,o.give),p,bundle(r,p,o.get));
+   if(o.kind==='debt')return resolveDebt(r,sender,r.debt,true);
+   log(r,p.name+' aceptó un intercambio con '+sender.name+'.');
+  }
   r.offers=r.offers.filter(x=>x!==o);return;
  }
  assert(r.phase!=='auction','Espera a que termine la subasta.');
  assert(p===active(r),'Espera tu turno.');
+ if(action==='repayLoan') {
+  const loan=p.loan,amount=d.amount;
+  assert(r.rules.map==='world'&&loan&&['active','due'].includes(loan.status),'No tienes un préstamo pendiente.');
+  assert(Number.isSafeInteger(amount)&&amount>0&&amount<=loan.balance&&amount<=p.cash,'Importe de pago inválido o efectivo insuficiente.');
+  if(loan.status==='due')assert(r.phase==='debt'&&r.debt.loanId===loan.id,'El préstamo vencido no está disponible.');
+  p.cash-=amount;loan.balance-=amount;
+  log(r,p.name+' abonó '+money(amount)+' a su préstamo.');
+  if(loan.status==='due'){
+   r.debt.amount=loan.balance;
+   if(!loan.balance)return resolveDebt(r,p,r.debt);
+  }else if(!loan.balance){loan.status='paid';log(r,p.name+' pagó su préstamo.');}
+  return;
+ }
+ if(action==='skipSpecial') {
+  assert(['robbery','loan'].includes(r.phase),'Acción no disponible.');
+  setPhase(r,'end');return;
+ }
+ if(action==='takeLoan') {
+  assert(r.phase==='loan'&&[100,500,1000].includes(d.amount),'Préstamo no disponible.');
+  assert(!p.loan||['paid','defaulted'].includes(p.loan.status),'Ya tienes un préstamo pendiente.');
+  p.loan={id:++r.sequence,player:p.id,principal:d.amount,balance:d.amount,startedLap:p.laps,dueLap:p.laps+3,remainingLaps:3,status:'active'};
+  p.cash+=d.amount;log(r,p.name+' solicitó un préstamo de '+money(d.amount)+' a tres vueltas.');setPhase(r,'end');return;
+ }
+ if(action==='rob') {
+  assert(r.phase==='robbery'&&[200,500].includes(d.amount),'Intento de robo no disponible.');
+  assert(q&&q!==p&&!q.out&&!q.departed&&q.cash>=d.amount,'Elige otro jugador activo con suficiente efectivo.');
+  const die=r.random(1,7),success=die%2===0;
+  r.lastRobbery={player:p.id,target:q.id,amount:d.amount,die,success};
+  log(r,p.name+' intentó robar '+money(d.amount)+' a '+q.name+': dado '+die+(success?', éxito.':', fracaso.'));
+  if(success){q.cash-=d.amount;p.cash+=d.amount;setPhase(r,'end');}
+  else {jail(r,p);if(d.amount===500)pay(r,p,200,null,'end',false,'Multa por robo fallido');}
+  return;
+ }
  if(['build','sell','mortgage','redeem'].includes(action)) {
   assert(r.phase!=='debt'||['sell','mortgage'].includes(action),'Liquida la deuda primero.');
   return property(r,p,action,d.i);
  }
  if(r.phase==='roll') {
   if(action==='roll') return roll(r,p);
-  if(action==='bail'&&p.jail) return pay(r,p,r.rules.jailBail,null,'free') || (r.phase==='free'&&(p.jail=0,setPhase(r,'roll')));
+  if(action==='bail'&&p.jail) return pay(r,p,r.rules.jailBail,null,'free',false,'Fianza de la cárcel') || (r.phase==='free'&&(p.jail=0,setPhase(r,'roll')));
   if(action==='card'&&p.jail&&p.cards){const deck=p.cardDecks.shift();r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));p.cards--;p.jail=0;log(r,p.name+' usó un salvoconducto.');return;}
  } else if(r.phase==='buy') {
   if(action==='auction') return auction(r,p.pos);
@@ -438,16 +534,31 @@ function act(r,p,d) {
  } else if(r.phase==='debt') {
   const debt=r.debt;
   if(action==='bankrupt') return bankrupt(r,p,player(r,debt.to));
-  if(action==='settle'&&p.cash>=debt.amount) {
-   if(Number.isFinite(debt.pausedAt)){
-    const paused=Math.max(0,Date.now()-debt.pausedAt);r.baseEnd+=paused;r.deadline+=paused;
-   }
-   r.debt=null;pay(r,p,debt.amount,player(r,debt.to),debt.next,debt.pot);
-   if(debt.next==='release'){p.jail=0;p.movement={from:p.pos,path:[]};const sum=r.dice[0]+r.dice[1];move(r,p,sum);land(r,p,sum);}
-   if(debt.next==='free'){p.jail=0;setPhase(r,'roll');}
-   return;
-  }
+  if(action==='settle'&&p.cash>=debt.amount)return resolveDebt(r,p,debt);
  }
  assert(false,'Acción no disponible o efectivo insuficiente.');
 }
-module.exports={colors,tokens,currency,mortgageLimit,reconnectGrace,room,add,leave,act,tick,rent};
+function financeSnapshot(r) {
+ return new Map(r.players.map(p=>[p.id,{cash:p.cash,loan:p.loan?{id:p.loan.id,balance:p.loan.balance,status:p.loan.status}:null,
+  assets:r.assets.map((a,i)=>a.owner===p.id?{i,level:a.level,mortgage:a.mortgage}:null).filter(Boolean)}]));
+}
+function recorded(r,operation,run) {
+ if(r.rules.map!=='world'||!r.assets)return run();
+ const before=financeSnapshot(r),result=run(),after=financeSnapshot(r);
+ if(!r.transactions)r.transactions=[];
+ for(const [id,current] of after){
+  const previous=before.get(id);
+  if(!previous)continue;
+  const oldAssets=new Map(previous.assets.map(a=>[a.i,a])),newAssets=new Map(current.assets.map(a=>[a.i,a]));
+  const changed=[...new Set([...oldAssets.keys(),...newAssets.keys()])].filter(i=>JSON.stringify(oldAssets.get(i))!==JSON.stringify(newAssets.get(i)));
+  if(current.cash===previous.cash&&!changed.length&&JSON.stringify(current.loan)===JSON.stringify(previous.loan))continue;
+  r.transactions.push({id:++r.sequence,at:Date.now(),player:id,operation,cashDelta:current.cash-previous.cash,
+   properties:changed.map(i=>r.board[i].name),loanBalance:current.loan?.balance??null,loanStatus:current.loan?.status??null});
+ }
+ if(r.transactions.length>400)r.transactions.splice(0,r.transactions.length-400);
+ return result;
+}
+module.exports={colors,tokens,currency,mortgageLimit,reconnectGrace,capacities,room,add,
+ leave:(r,p,now)=>recorded(r,'leave',()=>leave(r,p,now)),
+ act:(r,p,d)=>recorded(r,d.action,()=>act(r,p,d)),
+ tick:(r,now)=>recorded(r,'tick',()=>tick(r,now)),rent};

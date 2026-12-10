@@ -21,8 +21,8 @@ function nextCard(r,deck,effect){
  assert.notEqual(index,-1);r.decks[deck].unshift(r.decks[deck].splice(index,1)[0]);
 }
 test('Boards have the expected size, corners and property counts',()=>{
- assert.deepEqual(Object.values(boards).map(b=>b.length),[40,48]);
- for(const board of [boards.classic,boards.global]){
+ assert.deepEqual(Object.values(boards).map(b=>b.length),[40,48,64]);
+ for(const board of Object.values(boards)){
   const side=board.length/4;
   assert.deepEqual([0,1,2,3].map(n=>board[n*side].type),['start','jail','rest','arrest']);
   assert.ok(board.every((tile,i)=>i%side===0||!['start','jail','rest','arrest'].includes(tile.type)));
@@ -101,6 +101,31 @@ test('International board has the required 48-space layout and country groups',(
  assert.deepEqual(prices,[...prices].sort((a,b)=>a-b));
  assert.ok(board.filter(tile=>tile.type==='service').every(tile=>tile.price===150));
  assert.match(board[15].name,/Energía/);assert.match(board[22].name,/Gas/);assert.match(board[33].name,/Agua/);
+});
+test('World board has the exact 64-space layout, groups, prices and special spaces',()=>{
+ const board=boards.world,cities=board.filter(t=>t.type==='city');
+ assert.equal(new Set(board).size,64);
+ assert.deepEqual(board.map(t=>t.type==='city'?t.country:t.type),[
+  'start','Bolivia','fund','Bolivia','Bolivia','tax','Perú','Perú','hub','Perú','news','Colombia','Colombia','service','Colombia','Colombia',
+  'jail','Chile','news','Chile','Chile','service','Argentina','Argentina','hub','Argentina','loan','México','México','robbery','México','México',
+  'rest','Brasil','fund','Brasil','Brasil','service','España','España','hub','España','news','Alemania','Alemania','robbery','Alemania','Alemania',
+  'arrest','Rusia','loan','Rusia','Rusia','service','China','China','hub','China','China','news','Estados Unidos','tax','Estados Unidos','Estados Unidos'
+ ]);
+ assert.equal(cities.length,40);assert.equal(new Set(cities.map(t=>t.country)).size,12);
+ assert.equal(new Set(cities.map(t=>t.name)).size,40);
+ assert.deepEqual(cities.map(t=>t.price),[60,80,100,120,140,160,180,200,220,240,260,280,300,320,340,360,380,400,420,440,460,480,500,520,540,560,580,600,620,640,660,680,700,720,740,760,780,800,850,900]);
+ for(const [type,count] of [['hub',4],['service',4],['fund',2],['news',4],['robbery',2],['loan',2],['tax',2]])assert.equal(board.filter(t=>t.type===type).length,count);
+ for(let side=0;side<4;side++){
+  const tiles=board.slice(side*16,side*16+16);
+  assert.equal(tiles.filter(t=>t.type==='city').length,10);assert.equal(tiles[8].type,'hub');
+ }
+ for(const country of new Set(cities.map(t=>t.country))){
+  const group=cities.filter(t=>t.country===country);
+  assert.ok(group.length>=3&&group.length<=4);assert.equal(new Set(group.map(t=>t.group)).size,1);
+  assert.ok(group.every(t=>t.rents.length===7&&t.buildingCost===Math.ceil(t.price/2)&&t.mortgageValue===Math.floor(t.price/2)));
+ }
+ assert.ok(board.filter(t=>t.type==='hub').every(t=>t.price===350));
+ assert.ok(board.filter(t=>t.type==='service').every(t=>t.price===250));
 });
 test('Network room shares state between clients, restricts actions, and serves frontend',async()=>{
  const call=async(path,data,token)=>{
@@ -725,6 +750,235 @@ test('Debt pauses the clock until it is paid or bankruptcy is declared',()=>{
  game.act(r,p,{action:'settle'});
  assert.equal(r.phase,'end');assert.ok(r.deadline>Date.now());assert.equal(p.cash,0);
  assert.equal(q.cash,1500);
+});
+function creditorDebt() {
+ const r=game.room('DEBT');
+ const p=game.add(r,'a',{name:'Ada'},stats()),q=game.add(r,'b',{name:'Leo'},stats()),observer=game.add(r,'c',{name:'Sol'},stats());
+ game.act(r,p,{action:'start'});fixedRoll(r);
+ p.cash=0;p.pos=8;r.assets[11].owner=q.id;r.assets[1].owner=p.id;
+ game.act(r,p,{action:'roll'});
+ assert.equal(r.phase,'debt');assert.equal(r.debt.to,q.id);
+ return {r,p,q,observer};
+}
+test('A creditor can accept properties to forgive the full debt without transferring cash',()=>{
+ const {r,p,q,observer}=creditorDebt();
+ r.assets[1].mortgage=true;r.assets[1].mortgageLaps=3;
+ r.debt.pausedAt=Date.now()-40000;const deadline=r.deadline;
+ game.act(r,p,{action:'debtOffer',ids:[1]});
+ game.act(r,p,{action:'debtOffer',ids:[1]});
+ const offer=r.offers[0],amount=r.debt.amount;
+ assert.equal(offer.amount,amount);assert.equal(offer.to,q.id);
+ assert.throws(()=>game.act(r,observer,{action:'accept',id:offer.id}),/Oferta no disponible/);
+ assert.throws(()=>game.act(r,p,{action:'accept',id:offer.id}),/Oferta no disponible/);
+ game.act(r,q,{action:'accept',id:offer.id});
+ assert.equal(r.phase,'end');assert.equal(r.debt,null);assert.equal(r.offers.length,0);
+ assert.equal(p.cash,0);assert.equal(q.cash,1500);
+ assert.equal(r.assets[1].owner,q.id);assert.equal(r.assets[1].mortgage,true);assert.equal(r.assets[1].mortgageLaps,3);
+ assert.ok(r.deadline>=deadline+40000);assert.match(r.log.join(' '),/perdonó la deuda/);
+ game.act(r,p,{action:'end'});assert.equal(r.turn,1);
+});
+test('Debt offers require an active player creditor and eligible properties',()=>{
+ const {r,p,q,observer}=creditorDebt();
+ assert.throws(()=>game.act(r,q,{action:'debtOffer',ids:[1]}),/acreedor/);
+ assert.throws(()=>game.act(r,observer,{action:'debtOffer',ids:[1]}),/acreedor/);
+ assert.throws(()=>game.act(r,p,{action:'debtOffer',ids:[]}),/Selecciona/);
+ assert.throws(()=>game.act(r,p,{action:'debtOffer',ids:[11]}),/propiedades propias/);
+ r.assets[3].owner=p.id;r.assets[3].level=1;
+ assert.throws(()=>game.act(r,p,{action:'debtOffer',ids:[1]}),/sin edificios/);
+ r.assets[3].level=0;q.blocked.push(p.id);
+ assert.throws(()=>game.act(r,p,{action:'debtOffer',ids:[1]}),/acreedor/);
+ q.blocked=[];r.debt.to=null;
+ assert.throws(()=>game.act(r,p,{action:'debtOffer',ids:[1]}),/acreedor/);
+});
+test('Debt offers cannot be countered, accepted after changing assets, or survive debt settlement',()=>{
+ const {r,p,q}=creditorDebt();
+ game.act(r,p,{action:'debtOffer',ids:[1]});const offer=r.offers[0];
+ assert.throws(()=>game.act(r,q,{action:'offer',target:p.id,counter:offer.id,give:{cash:1}}),/Oferta original/);
+ r.assets[1].owner=q.id;
+ assert.throws(()=>game.act(r,q,{action:'accept',id:offer.id}),/propiedades propias/);
+ r.assets[1].owner=p.id;
+ r.assets[3].level=1;
+ assert.throws(()=>game.act(r,q,{action:'accept',id:offer.id}),/sin edificios/);
+ r.assets[3].level=0;
+ const original=r.debt.id;r.debt.id++;
+ assert.throws(()=>game.act(r,q,{action:'accept',id:offer.id}),/deuda ya no está disponible/);
+ r.debt.id=original;p.cash=r.debt.amount;
+ game.act(r,p,{action:'settle'});
+ assert.equal(r.offers.length,0);assert.equal(r.assets[1].owner,p.id);
+ assert.throws(()=>game.act(r,q,{action:'accept',id:offer.id}),/Oferta no disponible/);
+});
+test('Rejecting or withdrawing a debt offer leaves the debt and properties unchanged',()=>{
+ const {r,p,q}=creditorDebt(),amount=r.debt.amount;
+ game.act(r,p,{action:'debtOffer',ids:[1]});game.act(r,q,{action:'decline',id:r.offers[0].id});
+ game.act(r,p,{action:'debtOffer',ids:[1]});game.act(r,p,{action:'cancel',id:r.offers[0].id});
+ assert.equal(r.phase,'debt');assert.equal(r.debt.amount,amount);assert.equal(r.assets[1].owner,p.id);
+ game.act(r,p,{action:'debtOffer',ids:[1]});game.leave(r,q);
+ assert.equal(r.offers.length,0);assert.equal(r.debt.to,null);
+ assert.throws(()=>game.act(r,p,{action:'debtOffer',ids:[1]}),/acreedor/);
+});
+test('Declaring bankruptcy removes outstanding debt offers',()=>{
+ const {r,p,q}=creditorDebt();
+ game.act(r,p,{action:'debtOffer',ids:[1]});const id=r.offers[0].id;
+ game.act(r,p,{action:'bankrupt'});
+ assert.equal(r.offers.length,0);assert.equal(r.assets[1].owner,null);
+ assert.throws(()=>game.act(r,q,{action:'accept',id}),/Oferta no disponible/);
+});
+test('Deferred debt removes old offers and accepts new ones only after the debtor returns',()=>{
+ const {r,p,q}=creditorDebt(),now=Date.now();
+ game.act(r,p,{action:'debtOffer',ids:[1]});
+ p.seen=now-game.reconnectGrace;game.tick(r,now);
+ assert.equal(r.offers.length,0);assert.equal(r.phase,'roll');assert.ok(p.pendingDebt);
+ p.seen=Date.now();r.phase='end';game.act(r,q,{action:'end'});
+ r.phase='end';game.act(r,r.players[r.turn],{action:'end'});
+ assert.equal(r.phase,'debt');assert.equal(r.turn,0);
+ game.act(r,p,{action:'debtOffer',ids:[1]});game.act(r,q,{action:'accept',id:r.offers[0].id});
+ assert.equal(r.phase,'end');assert.equal(r.assets[1].owner,q.id);
+});
+function worldMatch(){
+ const r=game.room('WORLD','world'),p=game.add(r,'a',{name:'Ada'},stats()),q=game.add(r,'b',{name:'Leo'},stats());
+ game.add(r,'c',{name:'Sol'},stats());game.act(r,p,{action:'start'});return {r,p,q};
+}
+test('Room capacity follows its map and rejects switching to a smaller full map',()=>{
+ for(const [map,capacity] of Object.entries(game.capacities)){
+  const r=game.room('CAP',map);
+  for(let i=0;i<capacity;i++)game.add(r,'p'+i,{name:'Jugador '+i},stats());
+  assert.equal(new Set(r.players.map(p=>p.color)).size,capacity);
+  assert.equal(new Set(r.players.map(p=>p.icon)).size,capacity);
+  assert.throws(()=>game.add(r,'extra',{name:'Extra'},stats()),/Sala llena/);
+  if(capacity>6)assert.throws(()=>game.act(r,r.players[0],{action:'rules',map:'classic'}),/admite hasta 6/);
+ }
+});
+test('World room supports twelve network players and synchronizes loan and robbery actions',async()=>{
+ const moduleId=require.resolve('../backend/server'),cached=require.cache[moduleId];
+ delete require.cache[moduleId];
+ const isolated=require('../backend/server');require.cache[moduleId]=cached;
+ await new Promise(resolve=>isolated.listen(0,'127.0.0.1',resolve));
+ const isolatedRoot='http://127.0.0.1:'+isolated.address().port;
+ try {
+ const create=game.room;let room;
+ game.room=(code,map)=>{room=create(code,map);return room;};
+ const call=async(path,data,token)=>{
+  const res=await fetch(isolatedRoot+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ let host;
+ try {[ ,host]=await call('/api/join',{create:true,map:'world',name:'Anfitrión mundial'});}finally{game.room=create;}
+ const guests=[];
+ for(let i=1;i<12;i++){
+  const [status,guest]=await call('/api/join',{code:host.code,name:'Mundial '+i});
+  assert.equal(status,200);guests.push(guest);
+ }
+ assert.equal((await call('/api/join',{code:host.code,name:'Excedente'}))[0],400);
+ let [,summary]=await call('/api/rooms?code='+host.code);
+ assert.equal(summary.maxPlayers,12);assert.equal(summary.players.length,12);assert.equal(summary.joinable,false);
+ const path='/api/room?code='+host.code;
+ assert.equal((await call(path,{action:'rules',map:'classic'},host.token))[0],400);
+ let [status,state]=await call(path,{action:'start'},host.token);
+ assert.equal(status,200);assert.equal(state.board.length,64);assert.equal(state.players.length,12);assert.equal(state.maxPlayers,12);
+ room.players[0].pos=23;fixedRoll(room);
+ [,state]=await call(path,{action:'roll'},host.token);assert.equal(state.phase,'loan');
+ assert.equal((await call(path,{action:'takeLoan',amount:100},guests[0].token))[0],400);
+ [,state]=await call(path,{action:'takeLoan',amount:100},host.token);
+ assert.equal(state.players[0].cash,3600);assert.equal(state.players[0].loan.balance,100);
+ [,state]=await call(path,undefined,guests[0].token);assert.equal(state.players[0].loan.remainingLaps,3);
+ room.phase='roll';room.players[0].pos=26;fixedRoll(room);
+ [,state]=await call(path,{action:'roll'},host.token);assert.equal(state.phase,'robbery');
+ room.random=()=>2;
+ [,state]=await call(path,{action:'rob',amount:200,target:room.players[1].id},host.token);
+ assert.equal(state.players[0].cash,3800);assert.equal(state.players[1].cash,3300);
+ [,state]=await call(path,undefined,guests[0].token);
+ assert.equal(state.lastRobbery.die,2);assert.equal(state.lastRobbery.success,true);
+ assert.ok(state.transactions.some(entry=>entry.operation==='rob'&&entry.player===room.players[1].id));
+ } finally {await new Promise(resolve=>isolated.close(resolve));}
+});
+test('World economy applies its own salary, rents and mandatory property rules',()=>{
+ const {r,p,q}=worldMatch();
+ assert.equal(p.cash,3500);assert.equal(r.rules.jailBail,100);
+ for(const i of [8,24,40,56]){r.assets[i].owner=q.id;assert.equal(game.rent(r,i,7),50*2**([8,24,40,56].indexOf(i)));}
+ for(const i of [13,21,37,53]){r.assets[i].owner=q.id;assert.equal(game.rent(r,i,7),28*([13,21,37,53].indexOf(i)+1));}
+ fixedRoll(r);p.pos=61;game.act(r,p,{action:'roll'});assert.equal(p.pos,0);assert.equal(p.cash,3900);
+ const lobby=game.room('RULE','world'),host=game.add(lobby,'a',{name:'A'},stats());
+ game.act(lobby,host,{action:'rules',even:false,mortgage:false,auction:false});
+ assert.equal(lobby.rules.even,true);assert.equal(lobby.rules.mortgage,true);assert.equal(lobby.rules.auction,true);
+});
+test('World loans support partial payments and become due on the third start crossing',()=>{
+ const {r,p}=worldMatch();fixedRoll(r);p.pos=23;game.act(r,p,{action:'roll'});
+ assert.equal(r.phase,'loan');game.act(r,p,{action:'takeLoan',amount:1000});
+ assert.equal(p.loan.balance,1000);assert.equal(p.loan.remainingLaps,3);assert.equal(p.cash,4500);
+ assert.throws(()=>game.act(r,p,{action:'takeLoan',amount:500}),/no disponible/);
+ game.act(r,p,{action:'repayLoan',amount:200});assert.equal(p.loan.balance,800);
+ for(let lap=1;lap<=3;lap++){
+  r.phase='roll';p.pos=61;p.cash=0;fixedRoll(r);game.act(r,p,{action:'roll'});
+  assert.equal(p.loan.remainingLaps,3-lap);assert.equal(p.laps,lap);
+  if(lap<3){assert.equal(r.phase,'end');assert.equal(p.cash,400);}
+ }
+ assert.equal(r.phase,'debt');assert.equal(p.loan.status,'due');assert.equal(r.debt.amount,800);assert.equal(p.cash,400);
+ assert.throws(()=>game.act(r,p,{action:'roll'}),/Acción no disponible/);
+ game.act(r,p,{action:'repayLoan',amount:100});assert.equal(r.debt.amount,700);assert.equal(p.cash,300);
+ p.cash=700;game.act(r,p,{action:'settle'});
+ assert.equal(p.cash,0);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'end');assert.equal(p.pos,0);
+ assert.ok(r.transactions.some(t=>t.player===p.id&&t.operation==='repayLoan'));
+});
+test('A due loan is paid before resolving the destination and jail does not count as a lap',()=>{
+ const {r,p,q}=worldMatch();fixedRoll(r);p.pos=23;game.act(r,p,{action:'roll'});game.act(r,p,{action:'takeLoan',amount:100});
+ p.laps=2;p.loan.remainingLaps=1;p.cash=0;p.pos=62;r.phase='roll';fixedRoll(r);
+ game.act(r,p,{action:'roll'});
+ assert.equal(p.pos,1);assert.equal(p.cash,300);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'buy');
+ p.pos=26;r.phase='roll';fixedRoll(r);game.act(r,p,{action:'roll'});r.random=()=>1;
+ const laps=p.laps;game.act(r,p,{action:'rob',amount:200,target:q.id});
+ assert.equal(p.jail,3);assert.equal(p.laps,laps);assert.equal(r.phase,'end');
+});
+test('Paying an overdue loan resumes landing and creates any subsequent tax debt separately',()=>{
+ const {r,p}=worldMatch();p.pos=23;fixedRoll(r);game.act(r,p,{action:'roll'});game.act(r,p,{action:'takeLoan',amount:500});
+ p.laps=2;p.loan.remainingLaps=1;p.cash=0;p.pos=62;r.phase='roll';fixedRoll(r,2,5);
+ game.act(r,p,{action:'roll'});
+ assert.equal(r.debt.amount,500);assert.equal(p.cash,400);assert.equal(p.pos,5);
+ p.cash=500;game.act(r,p,{action:'settle'});
+ assert.equal(p.loan.status,'paid');assert.equal(r.phase,'debt');assert.equal(r.debt.reason,'Impuesto municipal');assert.equal(r.debt.amount,150);
+ p.cash=150;game.act(r,p,{action:'settle'});assert.equal(r.phase,'end');assert.equal(p.cash,0);
+});
+test('World loan requires valid payments and cannot be duplicated or avoided through trades',()=>{
+ const {r,p,q}=worldMatch();fixedRoll(r);p.pos=23;game.act(r,p,{action:'roll'});game.act(r,p,{action:'takeLoan',amount:500});
+ assert.throws(()=>game.act(r,p,{action:'repayLoan',amount:0}),/inválido/);
+ assert.throws(()=>game.act(r,p,{action:'repayLoan',amount:501}),/inválido/);
+ assert.throws(()=>game.act(r,q,{action:'repayLoan',amount:1}),/turno/);
+ r.phase='loan';assert.throws(()=>game.act(r,p,{action:'takeLoan',amount:100}),/préstamo pendiente/);
+ game.act(r,p,{action:'skipSpecial'});
+ game.act(r,p,{action:'offer',target:q.id,give:{cash:10}});game.act(r,q,{action:'accept',id:r.offers[0].id});
+ assert.equal(p.loan.balance,500);
+ game.act(r,p,{action:'repayLoan',amount:500});assert.equal(p.loan.status,'paid');
+ r.phase='loan';game.act(r,p,{action:'takeLoan',amount:100});assert.equal(p.loan.principal,100);
+});
+test('World strategic robbery validates targets and uses one server die for success or jail and fine',()=>{
+ const {r,p,q}=worldMatch();fixedRoll(r);p.pos=26;game.act(r,p,{action:'roll'});
+ assert.equal(r.phase,'robbery');
+ assert.throws(()=>game.act(r,p,{action:'rob',amount:200,target:p.id}),/otro jugador/);
+ q.cash=199;assert.throws(()=>game.act(r,p,{action:'rob',amount:200,target:q.id}),/suficiente/);
+ q.cash=1500;r.random=()=>2;const before=p.cash;game.act(r,p,{action:'rob',amount:500,target:q.id});
+ assert.equal(p.cash,before+500);assert.equal(q.cash,1000);assert.equal(r.lastRobbery.die,2);assert.equal(r.phase,'end');
+ r.phase='roll';p.pos=26;fixedRoll(r);game.act(r,p,{action:'roll'});r.random=()=>3;p.cash=0;
+ game.act(r,p,{action:'rob',amount:500,target:q.id});
+ assert.equal(p.pos,16);assert.equal(p.jail,3);assert.equal(r.extra,false);assert.equal(r.phase,'debt');assert.equal(r.debt.amount,200);
+ assert.equal(r.debt.reason,'Multa por robo fallido');
+ assert.throws(()=>game.act(r,p,{action:'rob',amount:500,target:q.id}),/no disponible/);
+});
+test('World bankruptcy transfers assets only to a player creditor and clears bank debts to the bank',()=>{
+ const {r,p,q}=worldMatch();r.assets[1].owner=p.id;r.assets[1].mortgage=true;r.assets[1].mortgageLaps=2;
+ p.cash=0;r.phase='debt';r.debt={id:999,amount:200,to:q.id,next:'end'};
+ game.act(r,p,{action:'bankrupt'});
+ assert.equal(p.out,true);assert.equal(r.assets[1].owner,q.id);assert.equal(r.assets[1].mortgageLaps,2);
+ const other=worldMatch();other.r.assets[1].owner=other.p.id;other.p.cash=0;other.r.phase='debt';other.r.debt={id:998,amount:200,next:'end'};
+ game.act(other.r,other.p,{action:'bankrupt'});assert.equal(other.r.assets[1].owner,null);
+});
+test('World country construction and mortgaged trades use the new property values',()=>{
+ const {r,p,q}=worldMatch();
+ for(const i of [1,3,4])r.assets[i].owner=p.id;
+ game.act(r,p,{action:'build',i:1});assert.equal(p.cash,3470);assert.equal(game.rent(r,1,7),25);
+ assert.throws(()=>game.act(r,p,{action:'mortgage',i:1}),/mejoras/);
+ game.act(r,p,{action:'sell',i:1});game.act(r,p,{action:'mortgage',i:1});
+ assert.equal(p.cash,3515);assert.equal(game.rent(r,1,7),0);
+ game.act(r,p,{action:'offer',target:q.id,give:{ids:[1]}});game.act(r,q,{action:'accept',id:r.offers.at(-1).id});
+ assert.equal(r.assets[1].owner,q.id);assert.equal(r.assets[1].mortgage,true);
 });
 test('Mortgages expire on the fifth crossing and redeeming prevents forfeiture',()=>{
  const {r,p,q}=match();fixedRoll(r);
