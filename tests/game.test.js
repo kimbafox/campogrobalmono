@@ -208,6 +208,7 @@ test('Only the host can expel a waiting player, whose old session is revoked wit
  };
  const [,host]=await call('/api/join',{create:true,name:'Anfitrión'});
  const [,guest]=await call('/api/join',{code:host.code,name:'Invitado'});
+ await call('/api/join',{code:host.code,name:'Otro'});
  const path='/api/room?code='+host.code;
  const [,lobby]=await call(path,undefined,host.token);
  const hostId=lobby.players[0].id, guestId=lobby.players[1].id, guestIcon=lobby.players[1].icon;
@@ -215,16 +216,16 @@ test('Only the host can expel a waiting player, whose old session is revoked wit
  assert.equal((await call(path,{action:'kick',target:hostId},host.token))[0],400);
  assert.equal((await call(path,{action:'kick',target:'desconocido'},host.token))[0],400);
  const [status,remaining]=await call(path,{action:'kick',target:guestId},host.token);
- assert.equal(status,200);assert.equal(remaining.players.length,1);assert.equal(remaining.revokedTokens,undefined);
+ assert.equal(status,200);assert.equal(remaining.players.length,2);assert.equal(remaining.revokedTokens,undefined);
  const [revoked,error]=await call(path,undefined,guest.token);
  assert.equal(revoked,401);assert.match(error.error,/expulsó/);
  assert.equal((await call(path,{action:'chat',message:'hola'},guest.token))[0],401);
  const [rejoined,again]=await call('/api/join',{code:host.code,name:'Invitado'});
  assert.equal(rejoined,200);assert.notEqual(again.token,guest.token);
  const [,returned]=await call(path,undefined,again.token);
- assert.equal(returned.players[1].icon,guestIcon);
+ assert.equal(returned.players.find(p=>p.name==='Invitado').icon,guestIcon);
  assert.equal((await call(path,{action:'start'},host.token))[0],200);
- assert.equal((await call(path,{action:'kick',target:returned.players[1].id},host.token))[0],400);
+ assert.equal((await call(path,{action:'kick',target:returned.players.find(p=>p.name==='Invitado').id},host.token))[0],400);
  assert.equal((await call(path,undefined,again.token))[0],200);
 });
 test('Global chat accepts up to 80 characters while team chat retains its 300-character limit',()=>{
@@ -272,11 +273,117 @@ test('Public room discovery reports current details without exposing credentials
  assert.equal((await call(path,{action:'start'},host.token))[0],200);
  const [,started]=await call(detail);
  assert.equal(started.status,'playing');assert.equal(started.joinable,false);
- room.seen=Date.now()-game.reconnectGrace;
+ room.phase='finished';room.scored=true;
  assert.equal((await call('/api/rooms'))[1].some(r=>r.code===host.code),false);
- assert.equal((await call(detail))[0],200);
- room.seen=Date.now();room.phase='finished';room.scored=true;
- assert.equal((await call('/api/rooms'))[1].some(r=>r.code===host.code),false);
+});
+test('Leaving transfers the host and closes rooms once only one or no players remain',async()=>{
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ const [,solo]=await call('/api/join',{create:true,name:'Solo'});
+ const soloPath='/api/room?code='+solo.code;
+ assert.equal((await call('/api/rooms?code='+solo.code))[0],200);
+ assert.equal((await call(soloPath,{action:'leave'},solo.token))[0],200);
+ assert.equal((await call('/api/rooms?code='+solo.code))[0],404);
+ const [,host]=await call('/api/join',{create:true,name:'Anfitrión'});
+ const [,next]=await call('/api/join',{code:host.code,name:'Siguiente'});
+ const [,other]=await call('/api/join',{code:host.code,name:'Otro'});
+ const path='/api/room?code='+host.code;
+ assert.equal((await call(path,{action:'leave'},host.token))[0],200);
+ const [,summary]=await call('/api/rooms?code='+host.code);
+ assert.equal(summary.host,'Siguiente');assert.equal(summary.players.length,2);
+ assert.equal((await call(path,undefined,host.token))[0],401);
+ const [,state]=await call(path,undefined,next.token);
+ assert.equal(state.host,state.me);
+ assert.equal((await call(path,{action:'rules',cash:2300},next.token))[0],200);
+ assert.equal((await call(path,{action:'rules',cash:2400},other.token))[0],400);
+ assert.equal((await call(path,{action:'leave'},other.token))[0],200);
+ assert.equal((await call('/api/rooms?code='+host.code))[0],404);
+ const [status,error]=await call(path,undefined,next.token);
+ assert.equal(status,401);assert.match(error.error,/sala se cerró/);
+});
+test('Expired connections are removed after the grace period, including an absent host',async()=>{
+ const createRoom=game.room;
+ let room,host;
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ game.room=code=>{room=createRoom(code);return room;};
+ try {[,host]=await call('/api/join',{create:true,name:'Anfitrión'});} finally {game.room=createRoom;}
+ const [,next]=await call('/api/join',{code:host.code,name:'Siguiente'});
+ await call('/api/join',{code:host.code,name:'Otro'});
+ const path='/api/room?code='+host.code;
+ room.players[0].seen=Date.now()-game.reconnectGrace+10000;
+ assert.equal((await call('/api/rooms?code='+host.code))[1].host,'Anfitrión');
+ room.players[0].seen=Date.now()-game.reconnectGrace-1;
+ assert.equal((await call('/api/rooms?code='+host.code))[1].host,'Siguiente');
+ assert.equal((await call(path,undefined,host.token))[0],401);
+ assert.equal((await call(path,{action:'rules',cash:2200},next.token))[0],200);
+ room.players.find(p=>p.name==='Otro').seen=Date.now()-game.reconnectGrace-1;
+ assert.equal((await call('/api/rooms?code='+host.code))[0],404);
+ assert.equal((await call(path,undefined,next.token))[0],401);
+ game.room=code=>{room=createRoom(code);return room;};
+ let solo;
+ try {[,solo]=await call('/api/join',{create:true,name:'Solo'});} finally {game.room=createRoom;}
+ room.players[0].seen=Date.now()-game.reconnectGrace-1;
+ assert.equal((await call('/api/rooms?code='+solo.code))[0],404);
+});
+test('Leaving an ongoing match transfers control and closes it after another departure',async()=>{
+ const createRoom=game.room;
+ let room,host;
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ game.room=code=>{room=createRoom(code);return room;};
+ try {[,host]=await call('/api/join',{create:true,name:'Anfitrión'});} finally {game.room=createRoom;}
+ const [,next]=await call('/api/join',{code:host.code,name:'Siguiente'});
+ const [,other]=await call('/api/join',{code:host.code,name:'Otro'});
+ const path='/api/room?code='+host.code;
+ assert.equal((await call(path,{action:'start'},host.token))[0],200);
+ room.assets[1].owner=room.players[0].id;
+ assert.equal((await call(path,{action:'leave'},host.token))[0],200);
+ const [,state]=await call(path,undefined,next.token);
+ assert.equal(state.host,state.me);assert.equal(state.players[state.turn].id,state.me);
+ assert.equal(state.assets[1].owner,null);assert.equal(state.players[0].departed,true);
+ const [,summary]=await call('/api/rooms?code='+host.code);
+ assert.equal(summary.host,'Siguiente');assert.equal(summary.players.length,2);
+ assert.equal((await call(path,{action:'leave'},other.token))[0],200);
+ assert.equal((await call('/api/rooms?code='+host.code))[0],404);
+ assert.equal((await call(path,undefined,next.token))[0],401);
+});
+test('A departure during a game releases assets and preserves turn and auction state',()=>{
+ const r=game.room('LEAVE');
+ const p=game.add(r,'a',{name:'Ada'},stats());
+ const q=game.add(r,'b',{name:'Leo'},stats());
+ const s=game.add(r,'c',{name:'Sol'},stats());
+ const t=game.add(r,'d',{name:'Luz'},stats());
+ game.act(r,p,{action:'start'});
+ r.assets[1]={owner:p.id,level:2,mortgage:true};
+ r.offers=[{from:p.id,to:q.id}];
+ game.leave(r,p);
+ assert.equal(r.host,q.id);assert.equal(r.players[r.turn],q);
+ assert.deepEqual(r.assets[1],{owner:null,level:0,mortgage:false});
+ assert.equal(p.departed,true);assert.equal(p.out,true);assert.equal(r.offers.length,0);
+ r.phase='auction';r.auction={i:3,bid:100,leader:s.id,until:Date.now()+7000};
+ game.leave(r,s);
+ assert.equal(r.players[r.turn],q);assert.equal(r.phase,'auction');
+ assert.equal(r.auction.leader,null);assert.equal(r.auction.bid,0);
+ assert.equal(t.out,undefined);
+});
+test('Expelling the last other player closes the room',async()=>{
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:token}:{})},body:JSON.stringify(data)});
+  return [res.status,await res.json()];
+ };
+ const [,host]=await call('/api/join',{create:true,name:'Anfitrión'});
+ await call('/api/join',{code:host.code,name:'Invitado'});
+ const path='/api/room?code='+host.code;
+ const lobby=await (await fetch(root+path,{headers:{Authorization:host.token}})).json();
+ assert.equal((await call(path,{action:'kick',target:lobby.players[1].id},host.token))[0],401);
+ assert.equal((await fetch(root+'/api/rooms?code='+host.code)).status,404);
 });
 test('Protected rooms validate access, keep passwords private and reject duplicate names',async()=>{
  const call=async(data,token)=>{

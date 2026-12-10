@@ -215,7 +215,17 @@ function open(title,...children) {
  $('dialogTitle').textContent=title;$('dialogBody').replaceChildren(...children);if(!$('dialog').open)$('dialog').showModal();
 }
 $('closeDialog').onclick=()=>$('dialog').close();
-$('exit').onclick=()=>{if(!busy){$('dialog').close();resetSession();}};
+$('exit').onclick=async()=>{
+ if(busy||!session)return;
+ busy=true;
+ try {
+  await request('/api/room?code='+session.code,session.token,{action:'leave'});
+  resetSession();
+ } catch(err){
+  if(err.status===401)resetSession();
+  alertText(err.message);
+ } finally {busy=false;}
+};
 $('share').onclick=async()=>{
  try{await navigator.clipboard.writeText(location.href);alertText('Enlace copiado · '+state.code);}
  catch{const input=el('input');input.value=location.href;input.readOnly=true;open('Comparte el enlace',input);input.select();}
@@ -228,7 +238,7 @@ function select(values,current) {
 }
 function field(title,input){const l=el('label',title);l.append(input);return l;}
 $('ruleButton').onclick=()=>{
- const edit=state.phase==='lobby'&&state.players[0].id===state.me;
+ const edit=state.phase==='lobby'&&state.host===state.me;
  const form=el('form',undefined,'stack');
  const map=select(maps,state.rules.map);
  const clock=select([[30,'30 segundos'],[60,'60 segundos'],[90,'90 segundos']],state.rules.clock);
@@ -285,11 +295,11 @@ function renderLobby(){
  }));
  $('lobbyPlayers').replaceChildren(...state.players.map(p=>{
   const row=el('div',undefined,'person'), details=el('div',undefined,'lobby-player-info');
-  details.append(el('strong',p.name),el('small',(p.id===state.players[0].id?'Anfitrión · ':'')+(p.online?'Conectado':p.away?'Turnos omitidos':'Reconectando')+(state.rules.teams?(p.team?' · Noche':' · Alba'):'')));
+  details.append(el('strong',p.name),el('small',(p.id===state.host?'Anfitrión · ':'')+(p.online?'Conectado':p.away?'Turnos omitidos':'Reconectando')+(state.rules.teams?(p.team?' · Noche':' · Alba'):'')));
   row.append(badge(p),details);
-  if(state.me===state.players[0].id&&p.id!==state.me){
+  if(state.me===state.host&&p.id!==state.me){
    const kick=button('Expulsar',()=>open('Expulsar jugador',
-    el('p','¿Expulsar a '+p.name+' de la sala de espera? Podrá volver a entrar con el código.'),
+    el('p',state.players.length===2?'¿Expulsar a '+p.name+'? La sala se cerrará porque solo quedaría una persona.':'¿Expulsar a '+p.name+' de la sala de espera? Podrá volver a entrar con el código.'),
     button('Confirmar expulsión',async()=>{if(await action('kick',{target:p.id}))$('dialog').close();},'danger')),'lobby-kick');
    kick.setAttribute('aria-label','Expulsar a '+p.name);row.append(kick);
   }
@@ -302,7 +312,7 @@ function renderLobby(){
  for(const [key,label] of Object.entries(labels))options.append(el('span',(state.rules[key]?'✓ ':'✕ ')+label,state.rules[key]?'enabled':'disabled'));
  settings.append(options);
  const btns=[button('Elegir ficha y equipo',editProfile)];
- if(state.me===state.players[0].id){const start=button('Iniciar partida',()=>action('start'),'primary');start.disabled=state.players.length<2;btns.push(button('Configurar partida',()=>$('ruleButton').click()),start);}
+ if(state.me===state.host){const start=button('Iniciar partida',()=>action('start'),'primary');start.disabled=state.players.length<2;btns.push(button('Configurar partida',()=>$('ruleButton').click()),start);}
  else btns.push(el('p','Esperando al anfitrión…','muted'));
  $('lobbyActions').replaceChildren(...btns);
  if($('dialog').open&&$('dialogTitle').textContent==='Catálogo de fichas'){
@@ -323,6 +333,16 @@ function renderLobby(){
 let boardCode, previousPositions=new Map();
 const movingPieces=new Map();
 const compactScreen=matchMedia('(max-width:760px), (max-height:600px) and (orientation:landscape)');
+let mobileChatOpened=false;
+for(const control of $('mobileGameNav').children)control.onclick=()=>{
+ const panel=control.dataset.panel;
+ $('match').dataset.mobilePanel=panel;
+ for(const item of $('mobileGameNav').children)item.setAttribute('aria-pressed',String(item===control));
+ if(panel==='chat'&&!mobileChatOpened){
+  mobileChatOpened=true;
+  if(feed==='history'){feed='global';renderFeed(true);}
+ }
+};
 function layoutBoard(){
  const board=$('board'), center=$('center');
  if(compactScreen.matches){center.style.gridArea='';board.before(center);}
@@ -674,6 +694,7 @@ function moves() {
     button('Declarar quiebra',async()=>{if(await action('bankrupt'))$('dialog').close();},'danger')),'danger'));
   }
  }
+ $('mobileGameNav').querySelector('[data-panel="actions"]').classList.toggle('needs-attention',!!controls.querySelector('button:not(:disabled)'));
 }
 function drawDice(){
  const tray=$('dice'), key=[state.code,state.rollId,state.dice.join(',')].join(':');
@@ -851,7 +872,7 @@ function roster() {
   const row=el('div',undefined,'player-row');
   if(p.id===state.players[state.turn].id)row.classList.add('active');
   const who=button(p.name,()=>details(p),'name');who.prepend(badge(p));row.append(who,balance(p));
-  row.append(el('small',p.out?'En quiebra':(p.online?'Conectado':p.away?'Ausente · Turnos omitidos':'Reconectando')+(p.debtPending?' · Deuda pendiente':'')+(state.rules.teams?(p.team?' · Noche':' · Alba'):'')+(p.jail?' · Cárcel':'')+(p.vacation?' · Pierde próximo turno':'')+' · '+p.cards+' 🗝','muted'));
+  row.append(el('small',p.departed?'Salió de la sala':p.out?'En quiebra':(p.online?'Conectado':p.away?'Ausente · Turnos omitidos':'Reconectando')+(p.debtPending?' · Deuda pendiente':'')+(state.rules.teams?(p.team?' · Noche':' · Alba'):'')+(p.jail?' · Cárcel':'')+(p.vacation?' · Pierde próximo turno':'')+' · '+p.cards+' 🗝','muted'));
   const controls=el('div',undefined,'actions');
   if(p.id!==state.me&&!p.out&&!me().out&&state.phase!=='finished'){
    if(state.rules.tradeOutside||state.players[state.turn].id===state.me)controls.append(button('⇄ Negociar',()=>trade(p)));
@@ -959,7 +980,11 @@ let lastMatch='',lastLobby='';
 function render() {
  $('home').hidden=!!state;$('toolbar').hidden=!state;$('lobby').hidden=state?.phase!=='lobby';$('match').hidden=!state?.board;
  if(!state||state.phase!=='auction')$('auctionPanel').hidden=true;
- if(!state){lastMatch='';lastLobby='';feed='history';$('tradeAlert').hidden=true;resetAnnouncements();resetBalances();resetSpeech();return;}
+ if(!state){
+  lastMatch='';lastLobby='';feed='history';mobileChatOpened=false;$('match').dataset.mobilePanel='actions';
+  for(const item of $('mobileGameNav').children)item.setAttribute('aria-pressed',String(item.dataset.panel==='actions'));
+  $('tradeAlert').hidden=true;resetAnnouncements();resetBalances();resetSpeech();return;
+ }
  if(!state.board){const signature=JSON.stringify(state);if(lastLobby!==signature){lastLobby=signature;renderLobby();}return;}
  $('centerCode').textContent='Sala · '+state.code;
  const signature=JSON.stringify(state);

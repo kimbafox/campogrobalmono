@@ -380,7 +380,8 @@ button{transition:background-color .15s ease,box-shadow .15s ease}
 @media(prefers-reduced-motion:reduce){.hero-logo,.balance-value.gain,.balance-value.loss,.balance-delta{animation:none}}
 
 #board{min-width:0;width:100%}
-.mobile-spaces,.mobile-rotate,.short-label{display:none}
+.mobile-spaces,.mobile-rotate,.short-label,.mobile-game-nav{display:none}
+.roster-players,.roster-properties{display:grid;gap:12px;min-width:0}
 .welcome{align-items:start}
 .rooms-panel{grid-column:1/-1;display:grid;gap:12px}
 .rooms-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -406,9 +407,22 @@ button{transition:background-color .15s ease,box-shadow .15s ease}
  .full-label{display:none}
  .short-label{display:inline}
  .brand-logo{width:40px;height:40px}
- .game{gap:10px}
- .table{display:flex;flex-direction:column;gap:8px;overflow:visible;padding:2px}
+ .game{grid-template-columns:minmax(0,1fr);gap:8px}
+ .table{display:contents}
+ .mobile-game-nav{display:flex;grid-column:1;grid-row:1;gap:4px;position:sticky;top:0;z-index:16;padding:4px;background:#181425}
+ .mobile-game-nav button{flex:1;min-width:0;min-height:40px;padding:4px;font-size:.73rem}
+ .mobile-game-nav button[aria-pressed=true]{background:#7444df;border-color:#c49bff}
+ .mobile-game-nav .needs-attention:not([aria-pressed=true]){border-color:#ffd17d;color:#ffe291}
+ #center,.activity,.roster{grid-column:1;grid-row:2}
+ #board{grid-column:1;grid-row:3}
+ .board-legend{grid-column:1;grid-row:4}
+ .mobile-spaces{grid-column:1;grid-row:5}
+ .game:not([data-mobile-panel=actions]) #center{visibility:hidden;pointer-events:none}
+ .game .activity,.game .roster{display:none}
+ .game[data-mobile-panel=chat] .activity,.game[data-mobile-panel=players] .roster,.game[data-mobile-panel=properties] .roster{display:grid}
+ .game[data-mobile-panel=players] .roster-properties,.game[data-mobile-panel=properties] .roster-players{display:none}
  #center{width:100%;gap:7px;padding:10px;border:1px solid var(--line);border-radius:10px;overflow:visible}
+ #moves{order:-1}
  #status{width:100%;max-width:none}
  #center .actions button{min-height:44px}
  #board{gap:1px;box-shadow:2px 2px 0 var(--ink)}
@@ -435,6 +449,13 @@ button{transition:background-color .15s ease,box-shadow .15s ease}
  .mobile-space span:last-child{min-width:0;overflow-wrap:anywhere}
  .activity button,.roster button{min-height:40px}
  .activity,.roster{gap:8px}
+ .game .activity,.game .roster{padding:8px}
+ .roster-players,.roster-properties{gap:8px}
+ .roster-players>p{display:none}
+ .roster .player-row{gap:3px;padding:4px 0}
+ .roster .player-row .actions:empty{display:none}
+ .roster .player-row small{font-size:.7rem}
+ .roster .player-row .token{width:30px;height:30px}
  .feed{height:clamp(100px,20vh,160px)}
  .room-card{align-items:flex-start}
  .room-card-players{flex-wrap:wrap}
@@ -454,11 +475,11 @@ button{transition:background-color .15s ease,box-shadow .15s ease}
  .brand-logo{width:32px;height:32px}
  .top nav{gap:4px}
  .top nav button{min-height:36px;padding:4px 7px;font-size:.75rem}
- .game{grid-template-columns:minmax(0,1fr)}
- .table,.roster,.activity{grid-column:1;grid-row:auto}
- .table{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,1fr);grid-row:1;align-items:start}
- #board{grid-column:1;grid-row:1;width:min(100%,calc(100vh - 65px));justify-self:center}
- #center{grid-column:2;grid-row:1;gap:4px;padding:6px}
+ .game{grid-template-columns:minmax(0,1fr) minmax(200px,1fr);grid-template-rows:40px minmax(0,1fr) auto;gap:4px 8px}
+ .mobile-game-nav{grid-column:2;grid-row:1;position:static;padding:0}
+ #board{grid-column:1;grid-row:1 / span 2;width:min(100%,calc(100vh - 65px));justify-self:center}
+ #center,.activity,.roster{grid-column:2;grid-row:2;max-height:calc(100vh - 110px);overflow-y:auto}
+ #center{gap:4px;padding:6px;justify-content:flex-start}
  #center:has(#dice:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,.75fr);grid-template-areas:"code code" "moves moves" "status dice" "status result";align-items:center}
  #center:has(#dice:not([hidden])) #centerCode{grid-area:code}
  #center:has(#dice:not([hidden])) #status{grid-area:status}
@@ -467,8 +488,13 @@ button{transition:background-color .15s ease,box-shadow .15s ease}
  #center:has(#dice:not([hidden])) #moves{grid-area:moves}
  #status h2{font-size:1rem}
  .turn-player .token{width:32px;height:32px}
- .board-legend{grid-column:1;grid-row:2}
- .mobile-spaces{grid-column:2;grid-row:2}
+ .board-legend{grid-column:1;grid-row:3}
+ .mobile-spaces{grid-column:2;grid-row:3}
+ .activity h2{display:none}
+ .activity .feed{height:clamp(65px,22vh,100px)}
+ .activity .actions{gap:4px}
+ .activity button,.roster button{min-height:36px}
+ #chatForm input{min-width:0}
  #dice{height:90px}
  #auctionPanel{width:min(720px,calc(100vw - 24px));max-height:calc(100vh - 16px);padding:10px;gap:4px 10px;grid-template-columns:minmax(0,1fr) minmax(160px,.8fr);grid-template-areas:"title title" "card bid" "card leader" "card clock" "card notice" "card buttons"}
  #auctionTitle{grid-area:title}

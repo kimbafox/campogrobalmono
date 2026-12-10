@@ -28,10 +28,16 @@
   </div>
  </div>
 </section>
-<section id="match" class="game" hidden>
+<section id="match" class="game" data-mobile-panel="actions" hidden>
+ <nav id="mobileGameNav" class="mobile-game-nav" aria-label="Paneles del juego">
+  <button type="button" data-panel="actions" aria-controls="center" aria-pressed="true">Acciones</button>
+  <button type="button" data-panel="players" aria-controls="players" aria-pressed="false">Jugadores</button>
+  <button type="button" data-panel="chat" aria-controls="chatForm" aria-pressed="false">Chat</button>
+  <button type="button" data-panel="properties" aria-controls="portfolio" aria-label="Propiedades e intercambios" aria-pressed="false">Prop.</button>
+ </nav>
  <aside class="panel activity"><h2>Actividad</h2><div class="actions"><button id="historyTab">Registro</button><button id="chatTab">Chat global</button><button id="teamTab" hidden>Equipo</button></div><div id="feed" class="feed"></div><form id="chatForm" class="join-row"><input name="message" maxlength="80" aria-label="Mensaje global, máximo 80 caracteres" placeholder="Escribe un mensaje" required><button>Enviar</button></form></aside>
  <div class="table"><div id="board" aria-label="Tablero"><div id="center"><p class="mobile-rotate">Gira tu celular para jugar en horizontal.</p><div id="centerCode"></div><div id="status"></div><div id="dice" aria-hidden="true" hidden></div><div id="diceResult" aria-live="polite" hidden></div><div id="moves" class="actions"></div><div id="recent" aria-label="Últimas jugadas"></div></div><div id="speechLayer" aria-hidden="true"></div></div><p class="board-legend"><span class="full-label">Color de casilla: país · Franja hacia el centro: grupo de juego · Franja exterior: propietario</span><span class="short-label">Color: país · Interior: grupo · Exterior: dueño</span></p><details class="mobile-spaces"><summary>Ver casillas</summary><div id="mobileSpaces"></div></details></div>
- <aside class="panel roster"><h2>Jugadores</h2><p class="muted"><small>Saldos en dólares ($)</small></p><div id="players"></div><h2>Intercambios</h2><div id="offers"></div><h2>Mis propiedades</h2><div id="portfolio"></div><button id="sideRules" type="button">⚙ Reglas de sala</button></aside>
+ <aside class="panel roster"><div class="roster-players"><h2>Jugadores</h2><p class="muted"><small>Saldos en dólares ($)</small></p><div id="players"></div></div><div class="roster-properties"><h2>Intercambios</h2><div id="offers"></div><h2>Mis propiedades</h2><div id="portfolio"></div><button id="sideRules" type="button">⚙ Reglas de sala</button></div></aside>
 </section>
 </main>
 <aside id="auctionPanel" class="panel" role="dialog" aria-labelledby="auctionTitle" hidden>

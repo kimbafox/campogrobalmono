@@ -62,7 +62,44 @@ function add(r,id,data,stats) {
  assert(r.phase==='lobby'&&r.players.length<8,'Sala llena o partida empezada.');
  const color=colors.find(c=>!r.players.some(q=>q.color===c));
  const p={id,name:'',color,icon:null,team:0, cash:r.rules.cash,pos:0,jail:0,vacation:0,cards:0,cardDecks:[],reserve:30,stats, friends:[],blocked:[]};
- customize(r,p,data); r.players.push(p); log(r,p.name+' entró en la sala.'); return p;
+ customize(r,p,data); r.players.push(p); if(!r.host)r.host=p.id;
+ log(r,p.name+' entró en la sala.'); return p;
+}
+function leave(r,p,now=Date.now()) {
+ if(r.phase==='lobby') {
+  r.players=r.players.filter(other=>other!==p);
+  for(const other of r.players){
+   other.friends=other.friends.filter(id=>id!==p.id);
+   other.blocked=other.blocked.filter(id=>id!==p.id);
+  }
+ } else {
+  p.departed=true;
+  if(r.phase!=='finished'){
+   r.offers=r.offers.filter(o=>o.from!==p.id&&o.to!==p.id);
+   if(r.debt?.to===p.id)r.debt.to=null;
+   for(const other of r.players)if(other.pendingDebt?.debt.to===p.id)other.pendingDebt.debt.to=null;
+   delete p.pendingDebt;
+   if(r.phase==='auction'&&r.auction.leader===p.id){r.auction.leader=null;r.auction.bid=0;}
+   if(!p.out){
+    for(const asset of r.assets)if(asset.owner===p.id)Object.assign(asset,{owner:null,level:0,mortgage:false});
+    for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
+    p.cardDecks=[];p.cards=0;p.cash=0;p.out=true;
+   }
+   const survivors=alive(r);
+   if(survivors.length<=1||(r.rules.teams&&survivors.every(q=>q.team===survivors[0].team))){
+    r.winners=survivors.map(q=>q.id);setPhase(r,'finished');
+    if(survivors.length)log(r,'Victoria de '+survivors.map(q=>q.name).join(' y ')+'.');
+   }else if(active(r)===p){
+    r.auction=null;r.debt=null;r.reconnectPause=null;nextTurn(r,now);
+   }
+  }
+ }
+ log(r,p.name+' salió de la sala.');
+ if(r.host===p.id){
+  const successor=r.players.find(other=>!other.departed);
+  r.host=successor?.id;
+  if(successor)log(r,successor.name+' es el nuevo anfitrión.');
+ }
 }
 function customize(r,p,data) {
  assert(data.name===undefined||typeof data.name==='string','Nombre inválido.');
@@ -316,7 +353,7 @@ function act(r,p,d) {
  }
  if(r.phase==='lobby') {
   if(action==='profile') return customize(r,p,d);
-  assert(r.players[0]===p,'Solo el anfitrión puede cambiar las reglas, expulsar jugadores o iniciar.');
+  assert(r.host===p.id,'Solo el anfitrión puede cambiar las reglas, expulsar jugadores o iniciar.');
   if(action==='kick') {
    assert(q&&q!==p,'Selecciona otro jugador de la sala.');
    r.players=r.players.filter(other=>other!==q);
@@ -396,4 +433,4 @@ function act(r,p,d) {
  }
  assert(false,'Acción no disponible o efectivo insuficiente.');
 }
-module.exports={colors,tokens,currency,reconnectGrace,room,add,act,tick,rent};
+module.exports={colors,tokens,currency,reconnectGrace,room,add,leave,act,tick,rent};

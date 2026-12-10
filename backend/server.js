@@ -5,7 +5,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const game = require('./game');
 const boards = require('./board');
-const rooms = new Map(), accounts = new Map();
+const rooms = new Map(), accounts = new Map(), closedRooms = new Map();
 const passwordAttempts = new Map(), joinAttempts = new Map(), derivePassword=promisify(scrypt);
 const types = {'index.html':'text/html','style.css':'text/css','app.js':'text/javascript','dice3d.bundle.js':'text/javascript'};
 types['imagenes/logo.png']='image/png';
@@ -29,17 +29,40 @@ function update(r) {
   }
  }
 }
+function revokePlayer(r,id) {
+ for(const [token,playerId] of r.tokens)if(playerId===id)r.tokens.delete(token);
+}
+function closeIfAbandoned(r) {
+ const remaining=r.players.filter(p=>!p.departed).length;
+ if(remaining===0||(r.hadMultiple&&remaining===1)){
+  update(r);
+  rooms.delete(r.code);
+  closedRooms.set(r.code,Date.now()+game.reconnectGrace);
+  return true;
+ }
+ return false;
+}
+function removePlayer(r,p,now=Date.now()) {
+ game.leave(r,p,now);
+ revokePlayer(r,p.id);
+}
+function pruneRoom(r,now=Date.now()) {
+ for(const p of [...r.players]){
+  if(!p.departed&&now-p.seen>=game.reconnectGrace)removePlayer(r,p,now);
+ }
+ return closeIfAbandoned(r);
+}
 const timer=setInterval(()=>{
  for(const [code,r] of rooms) {
-  if(Date.now()-r.seen>12*3600000) rooms.delete(code);
-  else update(r);
+  if(!pruneRoom(r))update(r);
  }
+ for(const [code,until] of closedRooms)if(Date.now()>=until)closedRooms.delete(code);
  for(const [id,entry] of passwordAttempts)if(Date.now()>=entry.until)passwordAttempts.delete(id);
  for(const [id,entry] of joinAttempts)if(Date.now()>=entry.until)joinAttempts.delete(id);
 },500);
 timer.unref();
 function view(r,p) {
- const {decks,random,password,reconnectPause,revokedTokens,...publicRoom}=r;
+ const {decks,random,password,reconnectPause,revokedTokens,hadMultiple,...publicRoom}=r;
  return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards[r.rules.map].map(({name,type,country,group})=>({name,type,country,group})):undefined,
   currency:game.currency, tokenCatalog:game.tokens, players:r.players.map(({blocked,friends,seen,pendingDebt,...q})=>({...q,online:Date.now()-seen<12000,away:Date.now()-seen>=game.reconnectGrace,reconnectUntil:Date.now()-seen>=12000?seen+game.reconnectGrace:undefined,debtPending:!!pendingDebt})),
   chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
@@ -48,9 +71,10 @@ function view(r,p) {
 }
 function roomSummary(r) {
  const {map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}=r.rules;
- return {code:r.code,host:r.players[0].name,players:r.players.map(({name,icon,color})=>({name,icon,color})),
+ const players=r.players.filter(p=>!p.departed);
+ return {code:r.code,host:players.find(p=>p.id===r.host).name,players:players.map(({name,icon,color})=>({name,icon,color})),
   protected:!!r.password,status:r.phase==='lobby'?'waiting':r.phase==='finished'?'finished':'playing',
-  joinable:r.phase==='lobby'&&r.players.length<8,
+  joinable:r.phase==='lobby'&&players.length<8,
   rules:{map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}};
 }
 function reply(res,status,data) {
@@ -75,10 +99,10 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&url.pathname==='/api/rooms') {
    if(url.searchParams.has('code')){
     const r=rooms.get(url.searchParams.get('code').trim().toUpperCase());
-    if(!r)return reply(res,404,{error:'No encontramos esa sala.'});
+    if(!r||pruneRoom(r))return reply(res,404,{error:'No encontramos esa sala.'});
     return reply(res,200,roomSummary(r));
    }
-   const active=[...rooms.values()].filter(r=>r.phase!=='finished'&&Date.now()-r.seen<game.reconnectGrace);
+   const active=[...rooms.values()].filter(r=>!pruneRoom(r)&&r.phase!=='finished');
    return reply(res,200,active.map(roomSummary));
   }
   if(req.method==='POST'&&url.pathname==='/api/join') {
@@ -94,7 +118,7 @@ const server=http.createServer(async(req,res)=>{
     if(rooms.size>=500) throw new Error('Servidor lleno.');
     if(password&&password.length<4)throw new Error('La contraseña debe tener entre 4 y 64 caracteres.');
     let code;
-    do {code=randomBytes(4).toString('hex').slice(0,6).toUpperCase();} while(rooms.has(code));
+    do {code=randomBytes(4).toString('hex').slice(0,6).toUpperCase();} while(rooms.has(code)||closedRooms.has(code));
     r=game.room(code);
     if(password){const salt=randomBytes(16);r.password={salt,hash:await derivePassword(password,salt,32)};}
    }
@@ -110,28 +134,37 @@ const server=http.createServer(async(req,res)=>{
     }
     passwordAttempts.delete(attemptKey);
    }
+   if(!d.create&&(rooms.get(r.code)!==r||pruneRoom(r)))throw new Error('La sala ya no está disponible.');
    const identity=accounts.has(d.identity)?d.identity:key();
    const stats=accounts.get(identity)||{games:0,wins:0,karma:0};
    const token=key(), id=key().slice(0,16);
    const p=game.add(r,id,d,stats);
    if(!r.tokens) r.tokens=new Map();
    r.tokens.set(token,id); accounts.set(identity,stats);
-   p.seen=r.seen=Date.now(); rooms.set(r.code,r);
+   p.seen=r.seen=Date.now();if(r.players.length>1)r.hadMultiple=true;rooms.set(r.code,r);
    return reply(res,200,{token,identity,code:r.code});
   }
   if(url.pathname==='/api/room'&&['GET','POST'].includes(req.method)) {
    const d=req.method==='POST'?await body(req):null;
-   const r=rooms.get(url.searchParams.get('code'));
+   const code=url.searchParams.get('code');
+   let r=rooms.get(code);
+   if(r&&pruneRoom(r))r=null;
    const id=r?.tokens.get(req.headers.authorization);
-   if(!id) return reply(res,401,{error:r?.revokedTokens?.has(req.headers.authorization)?'El anfitrión te expulsó de la sala. Puedes volver a unirte.':'Sesión de sala caducada.'});
+   if(!id) return reply(res,401,{error:closedRooms.has(code)?'La sala se cerró porque no quedan suficientes jugadores.':r?.revokedTokens?.has(req.headers.authorization)?'El anfitrión te expulsó de la sala. Puedes volver a unirte.':'Sesión de sala caducada.'});
    const p=r.players.find(q=>q.id===id);
    p.seen=r.seen=Date.now(); update(r);
    if(d) {
+    if(d.action==='leave'){
+     removePlayer(r,p);
+     if(!closeIfAbandoned(r))update(r);
+     return reply(res,200,{left:true});
+    }
     game.act(r,p,d);
     if(d.action==='kick'){
      if(!r.revokedTokens)r.revokedTokens=new Set();
      for(const [token,playerId] of r.tokens)if(playerId===d.target){r.tokens.delete(token);r.revokedTokens.add(token);}
      while(r.revokedTokens.size>100)r.revokedTokens.delete(r.revokedTokens.values().next().value);
+     if(closeIfAbandoned(r))return reply(res,401,{error:'La sala se cerró porque no quedan suficientes jugadores.'});
     }
     update(r);
    }
