@@ -1,0 +1,597 @@
+const {test,after,before}=require('node:test');
+const assert=require('node:assert/strict');
+const game=require('../backend/game');
+const boards=require('../backend/board');
+const server=require('../backend/server');
+let root;
+before(async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));root='http://127.0.0.1:'+server.address().port;});
+after(()=>new Promise(resolve=>server.close(resolve)));
+const stats=()=>({games:0,wins:0,karma:0});
+function match(rules={}) {
+ const r=game.room('PLAY');
+ const p=game.add(r,'a',{name:'Ada',color:game.colors[0]},stats());
+ const q=game.add(r,'b',{name:'Leo',color:game.colors[1],team:1},stats());
+ game.act(r,p,{action:'rules',...rules});
+ game.act(r,p,{action:'start'});
+ return {r,p,q};
+}
+function fixedRoll(r,a=1,b=2){let i=0;r.random=()=>i++%2?b:a;}
+function nextCard(r,deck,effect){
+ const index=r.decks[deck].findIndex(card=>card.effect===effect);
+ assert.notEqual(index,-1);r.decks[deck].unshift(r.decks[deck].splice(index,1)[0]);
+}
+test('Boards have the expected size, corners and property counts',()=>{
+ assert.deepEqual(Object.values(boards).map(b=>b.length),[40,48]);
+ for(const board of [boards.classic,boards.global]){
+  const side=board.length/4;
+  assert.deepEqual([0,1,2,3].map(n=>board[n*side].type),['start','jail','rest','arrest']);
+  assert.ok(board.every((tile,i)=>i%side===0||!['start','jail','rest','arrest'].includes(tile.type)));
+ }
+ for(const [type,count] of [['city',22],['hub',4],['service',2],['tax',2],['fund',3],['news',3]])
+  assert.equal(boards.classic.filter(t=>t.type===type).length,count);
+ const locations=boards.classic.filter(t=>t.type==='city');
+ assert.ok(locations.every(t=>t.country&&t.history&&t.era));
+ for(const country of ['Bolivia','Colombia','Chile','Argentina']) assert.ok(locations.some(t=>t.country===country));
+ const countries=boards.global.filter(t=>t.type==='city');
+ assert.equal(countries.length,28);
+ assert.ok(countries.every(t=>t.name!==t.country&&t.history&&t.era));
+ assert.equal(new Set(countries.map(t=>t.name)).size,countries.length);
+ for(const board of Object.values(boards)){
+  const cities=board.filter(tile=>tile.type==='city');
+  for(const tile of cities)for(const other of cities)assert.equal(tile.group===other.group,tile.country===other.country);
+  const cityGroups=new Set(cities.map(tile=>tile.group));
+  const hubs=board.filter(tile=>tile.type==='hub'),services=board.filter(tile=>tile.type==='service');
+  for(const tile of [...hubs,...services])assert.equal(cityGroups.has(tile.group),false);
+  if(hubs.length&&services.length)assert.notEqual(hubs[0].group,services[0].group);
+ }
+ assert.equal(new Set(countries.map(t=>t.group)).size,10);
+});
+test('Classic board follows the required country layout and balanced prices',()=>{
+ const board=boards.classic, cities=board.filter(tile=>tile.type==='city');
+ assert.deepEqual(board.map(tile=>tile.type==='city'?tile.country:tile.type),[
+  'start','Bolivia','fund','Bolivia','tax','hub','Perú','news','Perú','Perú',
+  'jail','Chile','service','Chile','Chile','hub','Colombia','fund','Colombia','Colombia',
+  'rest','Ecuador','news','Ecuador','Ecuador','hub','México','México','service','México',
+  'arrest','Brasil','Brasil','fund','Brasil','hub','news','Argentina','tax','Argentina'
+ ]);
+ const counts={Bolivia:2,Perú:3,Chile:3,Colombia:3,Ecuador:3,México:3,Brasil:3,Argentina:2};
+ for(const [country,count] of Object.entries(counts)){
+  const group=cities.filter(tile=>tile.country===country);
+  assert.equal(group.length,count);
+  assert.equal(new Set(group.map(tile=>tile.group)).size,1);
+  assert.ok(Math.max(...group.map(tile=>tile.price))-Math.min(...group.map(tile=>tile.price))<=50);
+ }
+ assert.equal(new Set(cities.map(tile=>tile.name)).size,22);
+ assert.equal(cities[0].price,60);assert.equal(cities.at(-1).price,400);
+ assert.deepEqual(cities.map(tile=>tile.price),cities.map(tile=>tile.price).sort((a,b)=>a-b));
+ for(let side=0;side<4;side++){
+  const tiles=board.slice(side*10,side*10+10);
+  assert.equal(tiles[5].type,'hub');assert.equal(tiles[5].price,200);
+  assert.equal(new Set(tiles.filter(tile=>tile.type==='city').map(tile=>tile.country)).size,2);
+ }
+ assert.ok(board.filter(tile=>tile.type==='service').every(tile=>tile.price===150));
+ assert.match(board[12].name,/Energía/);assert.match(board[28].name,/Agua/);
+});
+test('International board has the required 48-space layout and country groups',()=>{
+ const board=boards.global,cities=board.filter(tile=>tile.type==='city');
+ assert.deepEqual(board.map(tile=>tile.type==='city'?tile.country:tile.type),[
+  'start','Bolivia','fund','Bolivia','tax','Perú','hub','Perú','Perú','news','Ecuador','Ecuador',
+  'jail','Chile','Chile','service','Chile','Chile','hub','Colombia','fund','Colombia','service','Colombia',
+  'rest','Uruguay','news','Uruguay','fund','Uruguay','hub','Paraguay','Paraguay','service','México','México',
+  'arrest','Brasil','Brasil','fund','Brasil','Brasil','hub','Argentina','news','Argentina','tax','Argentina'
+ ]);
+ const counts={Bolivia:2,Perú:3,Ecuador:2,Chile:4,Colombia:3,Uruguay:3,Paraguay:2,México:2,Brasil:4,Argentina:3};
+ for(const [country,count] of Object.entries(counts)){
+  const tiles=cities.filter(tile=>tile.country===country);
+  assert.equal(tiles.length,count);
+  assert.equal(new Set(tiles.map(tile=>tile.group)).size,1);
+  assert.ok(Math.max(...tiles.map(tile=>tile.price))-Math.min(...tiles.map(tile=>tile.price))<=50);
+ }
+ for(const [type,count] of [['city',28],['hub',4],['fund',4],['news',3],['service',3],['tax',2]])
+  assert.equal(board.filter(tile=>tile.type===type).length,count);
+ for(let side=0;side<4;side++){
+  const tiles=board.slice(side*12,side*12+12);
+  assert.equal(tiles.filter(tile=>tile.type==='city').length,7);
+  assert.equal(tiles[6].type,'hub');assert.equal(tiles[6].price,200);
+ }
+ for(let i=0;i<board.length;i++)
+  assert.ok(![0,1,2].every(offset=>board[(i+offset)%board.length].type==='city'));
+ const prices=cities.map(tile=>tile.price);
+ assert.equal(prices[0],60);assert.equal(prices.at(-1),400);
+ assert.deepEqual(prices,[...prices].sort((a,b)=>a-b));
+ assert.ok(board.filter(tile=>tile.type==='service').every(tile=>tile.price===150));
+ assert.match(board[15].name,/Energía/);assert.match(board[22].name,/Gas/);assert.match(board[33].name,/Agua/);
+});
+test('Network room shares state between clients, restricts actions, and serves frontend',async()=>{
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ const [html,style,script,dice]=await Promise.all(['/','/style.css','/app.js','/dice3d.bundle.js'].map(path=>fetch(root+path)));
+ const htmlText=await html.text();
+ assert.equal(html.status,200);assert.match(htmlText,/Campo Grobal/);
+ assert.match(htmlText,/dice3d\.bundle\.js/);
+ assert.match(style.headers.get('content-type'),/^text\/css/);
+ assert.match(await style.text(),/repeating-conic-gradient/);
+ assert.match(script.headers.get('content-type'),/^text\/javascript/);
+ const scriptText=await script.text();
+ assert.match(scriptText,/\/api\/room/);assert.doesNotMatch(scriptText,/12 casillas|Patrimonio latinoamericano/);
+ assert.equal(dice.status,200);
+ assert.match(dice.headers.get('content-type'),/^text\/javascript/);
+ const image=await fetch(root+'/jugadores/'+game.tokens[0].id+'.png');
+ assert.equal(image.status,200);assert.equal(image.headers.get('content-type'),'image/png');
+ const logo=await fetch(root+'/imagenes/logo.png');
+ assert.equal(logo.status,200);assert.equal(logo.headers.get('content-type'),'image/png');
+ const flag=await fetch(root+'/banderas/bo.svg');
+ assert.equal(flag.status,200);assert.match(flag.headers.get('content-type'),/^image\/svg\+xml/);
+ const newImage=await fetch(root+'/jugadores/peon_caballero.png');
+ assert.equal(newImage.status,200);assert.equal(newImage.headers.get('content-type'),'image/png');
+ for(const name of ['salida','carcel','vacaciones','ir-carcel']){
+  const picture=await fetch(root+'/imagenes/'+name+'.svg');
+  assert.equal(picture.status,200);assert.match(picture.headers.get('content-type'),/^image\/svg\+xml/);
+ }
+ assert.equal((await fetch(root+'/jugadores/no-existe.png')).status,404);
+ const [created,a]=await call('/api/join',{create:true,name:'Ada',color:game.colors[0]});
+ assert.equal(created,200);
+ const [joined,b]=await call('/api/join',{code:a.code,name:'Leo',color:game.colors[1],team:1});
+ assert.equal(joined,200);
+ const path='/api/room?code='+a.code;
+ assert.equal((await call(path))[0],401);
+ const lobby=(await call(path,undefined,a.token))[1];
+ assert.notEqual(lobby.players[0].icon,lobby.players[1].icon);
+ const occupied=lobby.players[0].icon;
+ const [duplicate,error]=await call(path,{action:'profile',name:'Leo',icon:occupied},b.token);
+ assert.equal(duplicate,400);assert.match(error.error,/ficha ya está ocupada/);
+ const chosen=game.tokens.at(-1).id;
+ assert.equal((await call(path,{action:'profile',name:'Leo',icon:chosen,team:1},b.token))[1].players[1].icon,chosen);
+ assert.equal((await call(path,{action:'profile',name:'Leo',icon:'no-existe'},b.token))[0],400);
+ assert.equal((await call(path,undefined,b.token))[1].players[1].icon,chosen);
+ assert.equal((await call(path,{action:'start'},b.token))[0],400);
+ const [invalidMap,errorMap]=await call(path,{action:'rules',map:'wonders'},a.token);
+ assert.equal(invalidMap,400);assert.match(errorMap.error,/Mapa no disponible/);
+ assert.equal((await call(path,undefined,a.token))[1].rules.map,'classic');
+ await call(path,{action:'rules',teams:true,map:'global',cash:2400},a.token);
+ const [started,state]=await call(path,{action:'start'},a.token);
+ assert.equal(started,200);assert.equal(state.board.length,48);assert.equal(state.players.length,2);
+ assert.equal(state.decks,undefined);
+ assert.deepEqual(state.currency,{name:'dólares',symbol:'$'});
+ assert.ok(state.players.every(p=>p.cash===2400&&p.pos===0));
+ assert.equal((await call(path,{action:'roll'},b.token))[0],400);
+ const [rolled,next]=await call(path,{action:'roll'},a.token);
+ assert.equal(rolled,200);assert.equal(next.dice.length,2);
+ await call(path,{action:'chat',team:true,message:'solo Alba'},a.token);
+ assert.equal((await call(path,undefined,b.token))[1].chat.length,0);
+ assert.equal((await call(path,undefined,a.token))[1].chat.length,1);
+ assert.equal((await call(path,undefined,b.token))[1].dice.length,2);
+});
+test('Room state reports current rent using the game rules',async()=>{
+ const createRoom=game.room;
+ let r, host;
+ game.room=code=>{r=createRoom(code);return r;};
+ try {
+  const res=await fetch(root+'/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({create:true,name:'Ada'})});
+  assert.equal(res.status,200);host=await res.json();
+ } finally {game.room=createRoom;}
+ const call=async(data)=>{
+  const res=await fetch(root+'/api/room?code='+host.code,{method:data?'POST':'GET',headers:{Authorization:host.token,...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
+  assert.equal(res.status,200);return res.json();
+ };
+ const guest=await fetch(root+'/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:host.code,name:'Leo'})});
+ assert.equal(guest.status,200);
+ await call({action:'start'});
+ const owner=r.players[0];
+ r.assets[1].owner=owner.id;
+ assert.equal((await call()).assets[1].currentRent,5);
+ r.assets[3].owner=owner.id;
+ assert.equal((await call()).assets[1].currentRent,10);
+ r.assets[1].level=1;
+ assert.equal((await call()).assets[1].currentRent,25);
+ r.assets[1].mortgage=true;
+ assert.equal((await call()).assets[1].currentRent,0);
+ r.assets[1].mortgage=false;owner.jail=1;
+ assert.equal((await call()).assets[1].currentRent,0);
+ owner.jail=0;
+ r.assets[5].owner=owner.id;r.assets[15].owner=owner.id;
+ r.assets[12].owner=owner.id;
+ let state=await call();
+ assert.equal(state.assets[5].currentRent,50);
+ assert.equal(state.assets[12].currentRent,4);
+ r.assets[28].owner=owner.id;
+ state=await call();
+ assert.equal(state.assets[12].currentRent,10);
+ assert.equal(state.assets[2].currentRent,null);
+});
+test('Only the host can expel a waiting player, whose old session is revoked without banning re-entry',async()=>{
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ const [,host]=await call('/api/join',{create:true,name:'Anfitrión'});
+ const [,guest]=await call('/api/join',{code:host.code,name:'Invitado'});
+ const path='/api/room?code='+host.code;
+ const [,lobby]=await call(path,undefined,host.token);
+ const hostId=lobby.players[0].id, guestId=lobby.players[1].id, guestIcon=lobby.players[1].icon;
+ assert.equal((await call(path,{action:'kick',target:hostId},guest.token))[0],400);
+ assert.equal((await call(path,{action:'kick',target:hostId},host.token))[0],400);
+ assert.equal((await call(path,{action:'kick',target:'desconocido'},host.token))[0],400);
+ const [status,remaining]=await call(path,{action:'kick',target:guestId},host.token);
+ assert.equal(status,200);assert.equal(remaining.players.length,1);assert.equal(remaining.revokedTokens,undefined);
+ const [revoked,error]=await call(path,undefined,guest.token);
+ assert.equal(revoked,401);assert.match(error.error,/expulsó/);
+ assert.equal((await call(path,{action:'chat',message:'hola'},guest.token))[0],401);
+ const [rejoined,again]=await call('/api/join',{code:host.code,name:'Invitado'});
+ assert.equal(rejoined,200);assert.notEqual(again.token,guest.token);
+ const [,returned]=await call(path,undefined,again.token);
+ assert.equal(returned.players[1].icon,guestIcon);
+ assert.equal((await call(path,{action:'start'},host.token))[0],200);
+ assert.equal((await call(path,{action:'kick',target:returned.players[1].id},host.token))[0],400);
+ assert.equal((await call(path,undefined,again.token))[0],200);
+});
+test('Global chat accepts up to 80 characters while team chat retains its 300-character limit',()=>{
+ const {r,p}=match({teams:true});
+ game.act(r,p,{action:'chat',message:'a'.repeat(80)});
+ assert.equal(r.chat[0].message.length,80);assert.equal(r.chat[0].team,null);assert.equal(r.chat[0].seq,1);assert.ok(r.chat[0].at);
+ assert.throws(()=>game.act(r,p,{action:'chat',message:'a'.repeat(81)}),/80 caracteres/);
+ game.act(r,p,{action:'chat',team:true,message:'b'.repeat(300)});
+ assert.equal(r.chat[1].message.length,300);assert.equal(r.chat[1].team,p.team);assert.equal(r.chat[1].seq,2);
+ assert.throws(()=>game.act(r,p,{action:'chat',team:true,message:'b'.repeat(301)}),/300 caracteres/);
+ const ordinary=match();
+ assert.throws(()=>game.act(ordinary.r,ordinary.p,{action:'chat',team:true,message:'a'.repeat(81)}),/80 caracteres/);
+});
+test('Public room discovery reports current details without exposing credentials',async()=>{
+ const createRoom=game.room;
+ let room,host;
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ game.room=code=>{room=createRoom(code);return room;};
+ try {
+  const [status,result]=await call('/api/join',{create:true,name:'Anfitrión',password:'clave-privada'});
+  assert.equal(status,200);host=result;
+ } finally {game.room=createRoom;}
+ const path='/api/room?code='+host.code, detail='/api/rooms?code='+host.code.toLowerCase();
+ assert.equal((await call('/api/rooms?code=NOEXISTE'))[0],404);
+ await call(path,{action:'rules',map:'global',cash:2400},host.token);
+ const [,initial]=await call(detail);
+ assert.equal(initial.host,'Anfitrión');assert.equal(initial.protected,true);
+ assert.equal(initial.status,'waiting');assert.equal(initial.joinable,true);
+ assert.equal(initial.rules.map,'global');assert.equal(initial.rules.cash,2400);
+ assert.deepEqual(initial.players.map(p=>p.name),['Anfitrión']);
+ assert.deepEqual(Object.keys(initial.players[0]).sort(),['color','icon','name']);
+ const [,list]=await call('/api/rooms');
+ assert.deepEqual(list.find(r=>r.code===host.code),initial);
+ for(const secret of ['clave-privada',host.token,host.identity,room.password.hash.toString('hex'),room.password.salt.toString('hex')]){
+  assert.equal(JSON.stringify(initial).includes(secret),false);
+  assert.equal(JSON.stringify(list).includes(secret),false);
+ }
+ assert.equal((await call('/api/join',{code:host.code,name:'Invitado',password:'mal'}))[0],403);
+ for(let i=1;i<8;i++)assert.equal((await call('/api/join',{code:host.code,name:'Invitado '+i,password:'clave-privada'}))[0],200);
+ const [,full]=await call(detail);
+ assert.equal(full.players.length,8);assert.equal(full.joinable,false);assert.equal(full.status,'waiting');
+ assert.equal((await call(path,{action:'start'},host.token))[0],200);
+ const [,started]=await call(detail);
+ assert.equal(started.status,'playing');assert.equal(started.joinable,false);
+ room.seen=Date.now()-game.reconnectGrace;
+ assert.equal((await call('/api/rooms'))[1].some(r=>r.code===host.code),false);
+ assert.equal((await call(detail))[0],200);
+ room.seen=Date.now();room.phase='finished';room.scored=true;
+ assert.equal((await call('/api/rooms'))[1].some(r=>r.code===host.code),false);
+});
+test('Protected rooms validate access, keep passwords private and reject duplicate names',async()=>{
+ const call=async(data,token)=>{
+  const res=await fetch(root+(token?'/api/room?code='+data.code:'/api/join'),{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:token}:{})},body:JSON.stringify(data)});
+  return [res.status,await res.json()];
+ };
+ assert.equal((await call({create:true,name:'Anfitrión',password:'abc'}))[0],400);
+ const [,host]=await call({create:true,name:'Anfitrión',password:'clave-segura'});
+ assert.equal((await call({code:host.code,name:'Invitado',password:'incorrecta'}))[0],403);
+ const [status,guest]=await call({code:host.code,name:'Invitado',password:'clave-segura'});
+ assert.equal(status,200);
+ assert.equal((await call({code:host.code,name:'invitado',password:'clave-segura'}))[0],400);
+ const [,lobby]=await call({code:host.code,action:'profile',name:'Invitado'},guest.token);
+ assert.equal(lobby.protected,true);assert.equal(lobby.mapPreview.length,40);
+ assert.equal(lobby.password,undefined);assert.equal(JSON.stringify(lobby).includes('clave-segura'),false);
+ const foreign=await fetch(root+'/api/join',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://example.invalid'},body:JSON.stringify({create:true,name:'Otro'})});
+ assert.equal(foreign.status,403);
+ for(let i=0;i<8;i++)assert.equal((await call({code:host.code,name:'Otro',password:'error'}))[0],403);
+ assert.equal((await call({code:host.code,name:'Otro',password:'clave-segura'}))[0],429);
+ let limited=false;
+ for(let i=0;i<61;i++){if((await call({code:'INVALID',name:'Otro'}))[0]===429){limited=true;break;}}
+ assert.equal(limited,true);
+});
+test('Disconnected players get a three-minute grace period and keep their turn clock',()=>{
+ const {r,p,q}=match();const now=Date.now();
+ p.seen=now-12000;q.seen=now;r.deadline=now+30000;r.baseEnd=now+10000;
+ game.tick(r,now);assert.equal(r.phase,'roll');assert.equal(r.turn,0);
+ game.tick(r,now+100000);assert.equal(r.turn,0);
+ p.seen=now+100000;q.seen=p.seen;
+ game.tick(r,p.seen);assert.equal(r.turn,0);assert.ok(r.deadline>p.seen);
+});
+test('A player away for three minutes keeps their place and a debt is deferred until their return',()=>{
+ const {r,p,q}=match();const now=Date.now();
+ p.seen=now-game.reconnectGrace;q.seen=now;
+ r.phase='debt';r.debt={amount:75,to:q.id,next:'end',pot:false};r.deadline=now-1;
+ game.tick(r,now);
+ assert.equal(r.turn,1);assert.equal(r.phase,'roll');assert.equal(p.out,undefined);assert.equal(p.pendingDebt.debt.amount,75);
+ r.phase='end';game.act(r,q,{action:'end'});assert.equal(r.turn,1);
+ p.seen=Date.now();r.phase='end';game.act(r,q,{action:'end'});
+ assert.equal(r.turn,0);assert.equal(r.phase,'debt');assert.equal(r.debt.amount,75);
+ game.act(r,p,{action:'settle'});assert.equal(q.cash,1575);
+});
+test('The game pauses when everyone is away and resumes when someone reconnects',()=>{
+ const {r,p,q}=match();const now=Date.now();
+ p.seen=q.seen=now-game.reconnectGrace;
+ game.tick(r,now);assert.equal(r.phase,'paused');
+ q.seen=now+1;game.tick(r,now+1);
+ assert.equal(r.phase,'roll');assert.equal(r.players[r.turn],q);
+});
+test('Salary, visiting jail, direct jail and optional vacation pot follow corner rules',()=>{
+ for(const [pos,doubleStart,expected] of [[37,false,1700],[37,true,1900],[38,true,1700]]){
+  const {r,p}=match({doubleStart});fixedRoll(r);p.pos=pos;
+  game.act(r,p,{action:'roll'});assert.equal(p.cash,expected);
+ }
+ {
+  const {r,p}=match();fixedRoll(r);p.pos=7;
+  game.act(r,p,{action:'roll'});assert.equal(p.pos,10);assert.equal(p.jail,0);
+ }
+ {
+  const {r,p}=match();fixedRoll(r);p.pos=27;
+  game.act(r,p,{action:'roll'});assert.equal(p.pos,10);assert.equal(p.jail,3);
+  assert.equal(p.cash,1500);assert.equal(r.phase,'end');assert.equal(r.extra,false);assert.equal(p.movement.direct,true);
+ }
+ for(const enabled of [false,true]){
+  const {r,p}=match({jackpot:enabled});fixedRoll(r);p.pos=1;
+  game.act(r,p,{action:'roll'});assert.equal(r.pot,enabled?150:0);
+  r.phase='roll';p.pos=17;game.act(r,p,{action:'roll'});
+  assert.equal(p.cash,enabled?1650:1500);assert.equal(r.pot,0);assert.equal(p.vacation,1);
+ }
+});
+test('Vacation awards $150, ends doubles and skips exactly the next turn',()=>{
+ const {r,p,q}=match();fixedRoll(r,2,2);p.pos=16;
+ game.act(r,p,{action:'roll'});
+ assert.equal(p.pos,20);assert.equal(p.cash,1650);assert.equal(p.vacation,1);assert.equal(r.extra,false);
+ game.act(r,p,{action:'end'});assert.equal(r.players[r.turn],q);
+ r.phase='end';game.act(r,q,{action:'end'});
+ assert.equal(r.players[r.turn],q);assert.equal(p.vacation,0);assert.match(r.log.join(' '),/pierde este turno por vacaciones/);
+ r.phase='end';game.act(r,q,{action:'end'});assert.equal(r.players[r.turn],p);
+});
+test('Jailed owners cannot collect rent, but visitors and released owners can',()=>{
+ const {r,p,q}=match();r.assets[1].owner=q.id;q.jail=3;fixedRoll(r);p.pos=38;
+ game.act(r,p,{action:'roll'});assert.equal(p.pos,1);assert.equal(q.cash,1500);assert.equal(p.cash,1700);
+ q.jail=0;assert.equal(game.rent(r,1,3),5);
+});
+test('Purchases, auctions and exchanges announce newly completed color groups',()=>{
+ const {r,p,q}=match();
+ p.pos=1;r.phase='buy';game.act(r,p,{action:'buy'});
+ assert.deepEqual(r.announcements.at(-1),{id:1,at:r.announcements[0].at,player:p.id,property:1,groups:[]});
+ p.pos=3;r.phase='buy';game.act(r,p,{action:'buy'});
+ assert.deepEqual(r.announcements.at(-1).groups,[r.board[1].group]);assert.equal(r.announcements.at(-1).property,3);
+ const count=r.announcements.length;game.act(r,p,{action:'chat',message:'hola'});assert.equal(r.announcements.length,count);
+ for(const i of [21,23])r.assets[i].owner=q.id;
+ p.pos=24;r.phase='buy';game.act(r,p,{action:'auction'});game.act(r,q,{action:'bid',amount:50});game.tick(r,r.auction.until);
+ assert.equal(r.announcements.at(-1).player,q.id);assert.equal(r.announcements.at(-1).property,24);assert.deepEqual(r.announcements.at(-1).groups,[r.board[24].group]);
+ game.act(r,p,{action:'offer',target:q.id,give:{ids:[1,3]}});
+ game.act(r,q,{action:'accept',id:r.offers[0].id});
+ assert.equal(r.announcements.at(-1).player,q.id);assert.equal(r.announcements.at(-1).property,null);assert.deepEqual(r.announcements.at(-1).groups,[r.board[1].group]);
+});
+test('Jail attempts and configurable bail preserve debt until it is paid',()=>{
+ const {r,p}=match({jailBail:75,jackpot:true});fixedRoll(r);p.pos=10;p.jail=3;p.cash=0;
+ for(const remaining of [2,1]){game.act(r,p,{action:'roll'});assert.equal(p.jail,remaining);assert.equal(p.pos,10);r.phase='roll';}
+ game.act(r,p,{action:'roll'});assert.equal(r.phase,'debt');assert.equal(r.debt.amount,75);assert.equal(p.jail,1);
+ p.cash=75;game.act(r,p,{action:'settle'});assert.equal(p.jail,0);assert.equal(p.pos,13);assert.equal(r.pot,0);
+ const another=match({jailBail:80});another.p.jail=3;another.p.pos=10;
+ game.act(another.r,another.p,{action:'bail'});assert.equal(another.p.cash,1420);assert.equal(another.p.jail,0);assert.equal(another.r.phase,'roll');
+ const doubles=match();fixedRoll(doubles.r,2,2);doubles.p.jail=2;doubles.p.pos=10;
+ game.act(doubles.r,doubles.p,{action:'roll'});assert.equal(doubles.p.jail,0);assert.equal(doubles.p.pos,14);assert.equal(doubles.r.extra,false);
+});
+test('Distinct decks apply cards, movement and fines, and keep salvoconductos until used',()=>{
+ {
+  const {r,p}=match({jackpot:true});fixedRoll(r);p.pos=4;nextCard(r,'news','back');
+  game.act(r,p,{action:'roll'});assert.equal(p.pos,4);assert.deepEqual(p.movement.path,[5,6,7,6,5,4]);
+  assert.equal(p.cash,1350);assert.equal(r.pot,150);assert.equal(r.lastCard.deck,'Suerte');
+ }
+ {
+  const {r,p}=match({doubleStart:true});fixedRoll(r);p.pos=4;nextCard(r,'news','start');
+  game.act(r,p,{action:'roll'});assert.equal(p.pos,0);assert.equal(p.cash,1900);
+ }
+ {
+  const {r,p}=match({jackpot:true});fixedRoll(r);p.pos=4;p.cash=20;nextCard(r,'news','fine');
+  game.act(r,p,{action:'roll'});assert.equal(r.phase,'debt');assert.equal(r.pot,0);
+  p.cash=50;game.act(r,p,{action:'settle'});assert.equal(r.pot,50);assert.equal(p.cash,0);
+ }
+ {
+  const {r,p,q}=match();fixedRoll(r);p.pos=4;nextCard(r,'news','pardon');
+  game.act(r,p,{action:'roll'});assert.equal(p.cards,1);assert.ok(!r.decks.news.some(card=>card.effect==='pardon'));
+  game.act(r,p,{action:'offer',target:q.id,give:{cards:1}});
+  game.act(r,q,{action:'accept',id:r.offers[0].id});assert.equal(q.cards,1);assert.equal(p.cards,0);
+  r.turn=1;r.phase='roll';q.jail=3;q.pos=10;game.act(r,q,{action:'card'});
+  assert.equal(q.jail,0);assert.equal(q.cards,0);assert.equal(r.decks.news.at(-1).effect,'pardon');
+ }
+ {
+  const {r,p}=match();fixedRoll(r);p.pos=39;
+  const i=r.decks.fund.findIndex(card=>card.effect==='receive'&&card.amount===100);
+  r.decks.fund.unshift(r.decks.fund.splice(i,1)[0]);
+  game.act(r,p,{action:'roll'});assert.equal(r.lastCard.deck,'Arca comunal');assert.equal(p.cash,1800);
+ }
+ {
+  const {r,p}=match();fixedRoll(r);p.pos=4;nextCard(r,'news','jail');
+  game.act(r,p,{action:'roll'});assert.equal(p.pos,10);assert.equal(p.jail,3);assert.equal(p.cash,1500);assert.equal(r.extra,false);
+ }
+ {
+  const {r,p}=match();fixedRoll(r);p.pos=4;nextCard(r,'news','city');
+  game.act(r,p,{action:'roll'});assert.equal(p.pos,8);assert.equal(r.phase,'buy');
+ }
+ {
+  const {r,p}=match();fixedRoll(r);p.pos=39;nextCard(r,'fund','repairs');
+  r.assets[1].owner=p.id;r.assets[1].level=2;r.assets[3].owner=p.id;r.assets[3].level=5;
+  game.act(r,p,{action:'roll'});assert.equal(p.cash,1500+200-2*40-115);
+ }
+});
+test('Chained card draws publish separate ordered player-specific notices',()=>{
+ const {r,p,q}=match();q.name=p.name;fixedRoll(r);p.pos=33;
+ nextCard(r,'news','back');nextCard(r,'fund','receive');
+ game.act(r,p,{action:'roll'});
+ assert.equal(r.announcements.length,2);
+ assert.deepEqual(r.announcements.map(event=>event.id),[1,2]);
+ assert.deepEqual(r.announcements.map(event=>event.player),[p.id,p.id]);
+ assert.deepEqual(r.announcements.map(event=>event.card.deck),['Suerte','Arca comunal']);
+ assert.ok(r.announcements.every(event=>event.card.text&&event.at));
+});
+test('Host selects the international board only in the lobby and its countries use normal rules',()=>{
+ const {r,p,q}=match({map:'global'});
+ assert.equal(r.board.length,48);
+ assert.throws(()=>game.act(r,p,{action:'rules',map:'classic'}),/Acción no disponible/);
+ const group=r.board.flatMap((t,i)=>t.type==='city'&&t.group===0?[i]:[]);
+ assert.equal(group.length,2);
+ r.assets[group[0]].owner=p.id;
+ assert.throws(()=>game.act(r,p,{action:'build',i:group[0]}),/personalmente/);
+ r.assets[group[1]].owner=p.id;
+ assert.equal(game.rent(r,group[0],7),10);
+ game.act(r,p,{action:'build',i:group[0]});
+ assert.equal(r.assets[group[0]].level,1);
+ game.act(r,p,{action:'sell',i:group[0]});
+ game.act(r,p,{action:'offer',target:q.id,give:{ids:[group[0]]}});
+ game.act(r,q,{action:'accept',id:r.offers[0].id});
+ assert.equal(r.assets[group[0]].owner,q.id);
+});
+test('International country monopolies and three utilities use their complete groups',()=>{
+ const {r,p,q}=match({map:'global'});
+ const chile=r.board.flatMap((tile,i)=>tile.type==='city'&&tile.country==='Chile'?[i]:[]);
+ for(const i of chile.slice(0,-1))r.assets[i].owner=p.id;
+ assert.equal(game.rent(r,chile[0],7),11);
+ assert.throws(()=>game.act(r,p,{action:'build',i:chile[0]}),/personalmente/);
+ r.assets[chile.at(-1)].owner=p.id;
+ assert.equal(game.rent(r,chile[0],7),22);
+ game.act(r,p,{action:'build',i:chile[0]});
+ assert.equal(game.rent(r,chile[0],7),55);
+ assert.throws(()=>game.act(r,p,{action:'build',i:chile[0]}),/uniforme/);
+ const services=r.board.flatMap((tile,i)=>tile.type==='service'?[i]:[]);
+ r.assets[services[0]].owner=q.id;assert.equal(game.rent(r,services[0],7),28);
+ r.assets[services[1]].owner=q.id;assert.equal(game.rent(r,services[0],7),70);
+ r.assets[services[2]].owner=q.id;assert.equal(game.rent(r,services[0],7),70);
+ r.assets[services[0]].mortgage=true;assert.equal(game.rent(r,services[0],7),0);
+});
+test('Uniform construction, mortgage, and live auction',()=>{
+ const {r,p,q}=match();
+ for(const i of [1,3])r.assets[i].owner=p.id;
+ game.act(r,p,{action:'build',i:1});
+ assert.throws(()=>game.act(r,p,{action:'build',i:1}),/uniforme/);
+ assert.throws(()=>game.act(r,p,{action:'mortgage',i:3}),/mejoras/);
+ game.act(r,p,{action:'sell',i:1});
+ game.act(r,p,{action:'mortgage',i:3});
+ assert.equal(game.rent(r,3,7),0);
+ game.act(r,p,{action:'redeem',i:3});
+ assert.equal(r.assets[3].mortgage,false);
+ p.pos=6;r.phase='buy';
+ game.act(r,p,{action:'auction'});
+ game.act(r,q,{action:'bid',amount:50});
+ game.tick(r,r.auction.until);
+ assert.equal(r.assets[6].owner,q.id);assert.equal(q.cash,1450);
+ assert.match(r.log.at(-1),/50 dólares/);
+});
+test('Separated country properties support movement, purchases, rent and construction',()=>{
+ const {r,p,q}=match();fixedRoll(r);p.pos=38;
+ game.act(r,p,{action:'roll'});assert.equal(p.pos,1);assert.deepEqual(p.movement.path,[39,0,1]);
+ game.act(r,p,{action:'buy'});assert.equal(p.cash,1640);
+ assert.throws(()=>game.act(r,p,{action:'build',i:1}),/personalmente/);
+ p.pos=0;r.phase='roll';game.act(r,p,{action:'roll'});assert.equal(p.pos,3);
+ game.act(r,p,{action:'buy'});assert.equal(p.cash,1580);
+ assert.equal(game.rent(r,1,3),10);assert.equal(game.rent(r,3,3),10);
+ game.act(r,p,{action:'build',i:1});assert.equal(p.cash,1550);assert.equal(game.rent(r,1,3),25);
+ assert.throws(()=>game.act(r,p,{action:'build',i:1}),/uniforme/);
+ r.turn=1;r.phase='roll';q.pos=38;game.act(r,q,{action:'roll'});
+ assert.equal(q.pos,1);assert.equal(q.cash,1675);assert.equal(p.cash,1575);
+});
+test('Houses and hotels require individual ownership, no mortgages and uniform construction',()=>{
+ const r=game.room('TEAM');
+ const p=game.add(r,'a',{name:'Ada'},stats());
+ const teammate=game.add(r,'b',{name:'Leo'},stats());
+ game.add(r,'c',{name:'Sol',team:1},stats());
+ game.act(r,p,{action:'rules',teams:true,cash:10000});game.act(r,p,{action:'start'});
+ const group=r.board.flatMap((tile,i)=>tile.type==='city'&&tile.country==='Bolivia'?[i]:[]);
+ for(const i of group)r.assets[i].owner=p.id;
+ r.assets[group[1]].owner=teammate.id;
+ assert.throws(()=>game.act(r,p,{action:'build',i:group[0]}),/personalmente/);
+ r.assets[group[1]].owner=p.id;r.assets[group[1]].mortgage=true;
+ assert.throws(()=>game.act(r,p,{action:'build',i:group[0]}),/hipotecas/);
+ r.assets[group[1]].mortgage=false;
+ for(let level=0;level<4;level++)for(const i of group)game.act(r,p,{action:'build',i});
+ assert.equal(r.assets[group[0]].level,4);
+ const cost=Math.ceil(r.board[group[0]].price/2), before=p.cash;
+ game.act(r,p,{action:'build',i:group[0]});
+ assert.equal(r.assets[group[0]].level,5);assert.equal(p.cash,before-cost);
+ assert.match(r.log.at(-1),/compró un hotel/);
+ assert.throws(()=>game.act(r,p,{action:'build',i:group[0]}),/ya tiene un hotel/);
+});
+test('Offers revalidate ownership and exchange cash, titles and release cards',()=>{
+ const {r,p,q}=match();
+ r.assets[1].owner=p.id;q.cards=1;q.cardDecks.push('fund');
+ r.decks.fund.splice(r.decks.fund.findIndex(card=>card.effect==='pardon'),1);
+ game.act(r,p,{action:'offer',target:q.id,give:{ids:[1]},get:{cash:50,cards:1}});
+ const [offer]=r.offers;
+ game.act(r,q,{action:'accept',id:offer.id});
+ assert.equal(r.assets[1].owner,q.id);assert.equal(p.cash,1550);assert.equal(p.cards,1);
+ assert.equal(r.offers.length,0);
+});
+test('Auction bids reserve funds while other players can still trade',()=>{
+ const {r,p,q}=match();
+ p.pos=6;r.phase='buy';game.act(r,p,{action:'auction'});
+ game.act(r,q,{action:'bid',amount:100});
+ assert.throws(()=>game.act(r,q,{action:'bid',amount:25}),/Puja inválida/);
+ assert.throws(()=>game.act(r,q,{action:'offer',target:p.id,give:{cash:1401}}),/insuficientes/);
+ game.act(r,q,{action:'offer',target:p.id,give:{cash:200}});
+ game.act(r,p,{action:'accept',id:r.offers[0].id});
+ game.tick(r,r.auction.until);assert.equal(q.cash,1200);assert.equal(r.assets[6].owner,q.id);
+});
+test('Auction restarts seven seconds on each bid and awards the last bidder',()=>{
+ const {r,p,q}=match();
+ p.pos=6;r.phase='buy';
+ const start=Date.now();game.act(r,p,{action:'auction'});
+ assert.ok(r.auction.until>=start+7000&&r.auction.until<=Date.now()+7000);
+ r.auction.until=Date.now()+1000;
+ const before=Date.now();game.act(r,p,{action:'bid',amount:1});
+ assert.ok(r.auction.until>=before+7000&&r.auction.until<=Date.now()+7000);
+ r.auction.until=Date.now()+1000;
+ const second=Date.now();game.act(r,q,{action:'bid',amount:50});
+ assert.ok(r.auction.until>=second+7000&&r.auction.until<=Date.now()+7000);
+ assert.equal(r.auction.bid,51);
+ game.tick(r,r.auction.until-1);assert.equal(r.phase,'auction');
+ game.tick(r,r.auction.until);
+ assert.equal(r.assets[6].owner,q.id);assert.equal(q.cash,1449);assert.equal(p.cash,1500);
+});
+test('Expired auctions reject bids and unsold property remains available',()=>{
+ const {r,p}=match();
+ p.pos=6;r.phase='buy';game.act(r,p,{action:'auction'});
+ r.auction.until=Date.now();
+ assert.throws(()=>game.act(r,p,{action:'bid',amount:1}),/subasta cerrada/);
+ game.tick(r,r.auction.until);
+ assert.equal(r.assets[6].owner,null);assert.equal(r.phase,'end');
+ assert.match(r.log.at(-1),/terminó sin pujas/);
+});
+test('Debt blocks ending the turn until proceeds from a mortgage cover it',()=>{
+ const {r,p,q}=match({tradeOutside:false});
+ assert.throws(()=>game.act(r,q,{action:'offer',target:p.id,give:{cash:1}}),/Intercambio no disponible/);
+ p.cash=5;r.assets[1].owner=p.id;r.phase='debt';r.debt={amount:35,to:q.id,next:'end'};
+ assert.throws(()=>game.act(r,p,{action:'end'}),/Acción no disponible/);
+ game.act(r,p,{action:'mortgage',i:1});game.act(r,p,{action:'settle'});
+ assert.equal(r.phase,'end');assert.equal(p.cash,0);assert.equal(q.cash,1535);
+});
+test('Clock expiry, reserved time, team inheritance and victory',()=>{
+ const {r,p,q}=match();
+ game.act(r,q,{action:'gift'});
+ assert.equal(r.gifts[0],q.id);
+ game.tick(r,r.deadline);assert.equal(r.turn,1);
+ const team=game.room('TEAM');
+ const a=game.add(team,'a',{name:'A',color:game.colors[0]},stats());
+ const b=game.add(team,'b',{name:'B',color:game.colors[1]},stats());
+ const c=game.add(team,'c',{name:'C',color:game.colors[2],team:1},stats());
+ game.act(team,a,{action:'rules',teams:true});game.act(team,a,{action:'start'});
+ team.assets[1].owner=a.id;team.phase='debt';team.debt={amount:2000};
+ game.act(team,a,{action:'bankrupt'});
+ assert.equal(team.assets[1].owner,b.id);assert.equal(team.turn,1);
+ game.tick(team,team.deadline);assert.equal(team.players[team.turn],c);
+ team.phase='debt';team.debt={amount:2000};
+ game.act(team,c,{action:'bankrupt'});
+ assert.equal(team.phase,'finished');assert.deepEqual(team.winners,[b.id]);
+});

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campo Grobal</title><link rel="icon" href="/imagenes/logo.png" type="image/png"><link rel="stylesheet" href="/style.css"><script src="/dice3d.bundle.js" defer></script><script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top"><div class="brand"><img class="brand-logo" src="/imagenes/logo.png" alt=""> Campo Grobal</div><nav id="toolbar" hidden><button id="share" aria-label="Compartir sala"><span class="full-label">Compartir sala</span><span class="short-label">Compartir</span></button><button id="ruleButton">⚙ Reglas</button><button id="sound">🔇</button><button id="exit">Salir</button></nav></header>
+<main>
+<section id="home" class="welcome">
+ <div class="hero"><h1 class="hero-logo-title"><span class="visually-hidden">Campo Grobal</span><img class="hero-logo" src="/imagenes/logo.png" alt=""></h1><p>Compra lugares históricos, negocia con tus amigos y haz crecer tu fortuna en dólares.</p></div>
+ <form id="joinForm" class="panel registration">
+  <h2>Entra a la partida</h2><button type="submit" value="create">Crear partida</button>
+  <label>Tu nombre<input name="name" maxlength="24" required autocomplete="nickname" placeholder="Escribe tu nombre"></label>
+  <label>Código de sala<input name="code" maxlength="6" placeholder="Código de sala" aria-label="Código de sala"></label>
+  <button type="submit" value="join" class="primary">Unirme a una sala</button>
+ </form>
+ <section class="panel rooms-panel"><div class="rooms-heading"><div><p class="eyebrow">Juega con otras personas</p><h2>Salas activas</h2></div><button id="refreshRooms" type="button">Actualizar</button></div><div id="roomList" aria-live="polite"><p class="muted">Cargando salas…</p></div></section>
+</section>
+<div id="connectionStatus" role="status" hidden></div>
+<section id="lobby" class="lobby" hidden>
+ <div class="lobby-heading"><div><p class="eyebrow">Prepara tu aventura</p><h1>Sala de espera</h1><p id="roomCode"></p></div><div id="lobbyActions"></div></div>
+ <div class="lobby-layout">
+  <section class="panel lobby-map-panel"><div class="lobby-section-heading"><div><p class="eyebrow">Vista previa</p><h2 id="lobbyMap"></h2></div><span id="lobbyMapCount"></span></div><div id="lobbyBoard" aria-label="Vista previa del tablero"></div></section>
+  <div class="lobby-side">
+   <section class="panel"><div class="lobby-section-heading"><h2>Jugadores</h2><span id="lobbyCount"></span></div><div id="lobbyPlayers"></div></section>
+   <section class="panel"><h2>Ajustes de la partida</h2><div id="lobbySettings"></div></section>
+  </div>
+ </div>
+</section>
+<section id="match" class="game" hidden>
+ <aside class="panel activity"><h2>Actividad</h2><div class="actions"><button id="historyTab">Registro</button><button id="chatTab">Chat global</button><button id="teamTab" hidden>Equipo</button></div><div id="feed" class="feed"></div><form id="chatForm" class="join-row"><input name="message" maxlength="80" aria-label="Mensaje global, máximo 80 caracteres" placeholder="Escribe un mensaje" required><button>Enviar</button></form></aside>
+ <div class="table"><div id="board" aria-label="Tablero"><div id="center"><p class="mobile-rotate">Gira tu celular para jugar en horizontal.</p><div id="centerCode"></div><div id="status"></div><div id="dice" aria-hidden="true" hidden></div><div id="diceResult" aria-live="polite" hidden></div><div id="moves" class="actions"></div><div id="recent" aria-label="Últimas jugadas"></div></div><div id="speechLayer" aria-hidden="true"></div></div><p class="board-legend"><span class="full-label">Color de casilla: país · Franja hacia el centro: grupo de juego · Franja exterior: propietario</span><span class="short-label">Color: país · Interior: grupo · Exterior: dueño</span></p><details class="mobile-spaces"><summary>Ver casillas</summary><div id="mobileSpaces"></div></details></div>
+ <aside class="panel roster"><h2>Jugadores</h2><p class="muted"><small>Saldos en dólares ($)</small></p><div id="players"></div><h2>Intercambios</h2><div id="offers"></div><h2>Mis propiedades</h2><div id="portfolio"></div><button id="sideRules" type="button">⚙ Reglas de sala</button></aside>
+</section>
+</main>
+<aside id="auctionPanel" class="panel" role="dialog" aria-labelledby="auctionTitle" hidden>
+ <h2 id="auctionTitle">Subasta</h2>
+ <section id="auctionCard" class="auction-card" aria-label="Detalles de la propiedad">
+  <div id="auctionProperty"></div>
+  <div id="auctionDetails"></div>
+ </section>
+ <p id="auctionBid"></p>
+ <p id="auctionLeader"></p>
+ <div class="auction-clock"><progress id="auctionProgress" max="7"></progress><strong id="auctionTime"></strong></div>
+ <p id="auctionNotice" class="muted"></p>
+ <div id="auctionButtons" class="actions">
+  <button type="button" data-increment="1">+$1</button>
+  <button type="button" data-increment="50">+$50</button>
+  <button type="button" data-increment="100">+$100</button>
+ </div>
+</aside>
+<div id="tradeAlert" role="status" hidden></div>
+<div id="achievement" class="achievement" role="status" aria-live="polite" hidden></div>
+<div id="balanceAnnouncement" class="visually-hidden" role="status" aria-live="polite"></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="dialog"><div class="dialog-head"><h2 id="dialogTitle"></h2><button id="closeDialog" aria-label="Cerrar">✕</button></div><div id="dialogBody"></div></dialog>
+</body></html>

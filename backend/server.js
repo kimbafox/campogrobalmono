@@ -1,0 +1,153 @@
+const http = require('node:http');
+const {randomBytes,scrypt,timingSafeEqual} = require('node:crypto');
+const {promisify} = require('node:util');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const game = require('./game');
+const boards = require('./board');
+const rooms = new Map(), accounts = new Map();
+const passwordAttempts = new Map(), joinAttempts = new Map(), derivePassword=promisify(scrypt);
+const types = {'index.html':'text/html','style.css':'text/css','app.js':'text/javascript','dice3d.bundle.js':'text/javascript'};
+types['imagenes/logo.png']='image/png';
+for(const name of ['salida','carcel','vacaciones','ir-carcel'])types['imagenes/'+name+'.svg']='image/svg+xml';
+for(const token of game.tokens)types['jugadores/'+token.id+'.png']='image/png';
+const files = Object.fromEntries(Object.keys(types).map(name=>[name,readFileSync(join(__dirname,'..','frontend',name))]));
+for(const code of ['bo','co','cl','ar','pe','mx','py','uy','ec','ve','br','pa','cr','ni','hn','sv','gt','cu','do','ht','jm','ca','us','de','es','fr','it','pt']){
+ const name='banderas/'+code+'.svg';
+ types[name]='image/svg+xml';
+ files[name]=readFileSync(join(__dirname,'..','node_modules','flag-icons','flags','4x3',code+'.svg'));
+}
+const key = () => randomBytes(24).toString('hex');
+function update(r) {
+ game.tick(r);
+ if(r.phase==='finished'&&!r.scored) {
+  r.scored=true;
+  for(const p of r.players) {
+   p.stats.games++;
+   if(r.winners.includes(p.id)) p.stats.wins++;
+   p.stats.karma=Math.max(0,p.stats.karma+(Date.now()-p.seen<120000?1:-1));
+  }
+ }
+}
+const timer=setInterval(()=>{
+ for(const [code,r] of rooms) {
+  if(Date.now()-r.seen>12*3600000) rooms.delete(code);
+  else update(r);
+ }
+ for(const [id,entry] of passwordAttempts)if(Date.now()>=entry.until)passwordAttempts.delete(id);
+ for(const [id,entry] of joinAttempts)if(Date.now()>=entry.until)joinAttempts.delete(id);
+},500);
+timer.unref();
+function view(r,p) {
+ const {decks,random,password,reconnectPause,revokedTokens,...publicRoom}=r;
+ return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards[r.rules.map].map(({name,type,country,group})=>({name,type,country,group})):undefined,
+  currency:game.currency, tokenCatalog:game.tokens, players:r.players.map(({blocked,friends,seen,pendingDebt,...q})=>({...q,online:Date.now()-seen<12000,away:Date.now()-seen>=game.reconnectGrace,reconnectUntil:Date.now()-seen>=12000?seen+game.reconnectGrace:undefined,debtPending:!!pendingDebt})),
+  chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
+  offers:r.offers.filter(o=>o.from===p.id||o.to===p.id),
+  blocked:p.blocked,friends:p.friends,me:p.id};
+}
+function roomSummary(r) {
+ const {map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}=r.rules;
+ return {code:r.code,host:r.players[0].name,players:r.players.map(({name,icon,color})=>({name,icon,color})),
+  protected:!!r.password,status:r.phase==='lobby'?'waiting':r.phase==='finished'?'finished':'playing',
+  joinable:r.phase==='lobby'&&r.players.length<8,
+  rules:{map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}};
+}
+function reply(res,status,data) {
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+ res.end(JSON.stringify(data));
+}
+async function body(req) {
+ let raw='';
+ for await(const chunk of req) {
+  raw+=chunk;
+  if(raw.length>16000) throw new Error('Solicitud demasiado grande.');
+ }
+ return JSON.parse(raw);
+}
+const server=http.createServer(async(req,res)=>{
+ try {
+  const url=new URL(req.url,'http://localhost');
+  if(req.method==='POST'&&url.pathname.startsWith('/api/')) {
+   if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)return reply(res,403,{error:'Origen no permitido.'});
+   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return reply(res,415,{error:'Se requiere una solicitud JSON.'});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/rooms') {
+   if(url.searchParams.has('code')){
+    const r=rooms.get(url.searchParams.get('code').trim().toUpperCase());
+    if(!r)return reply(res,404,{error:'No encontramos esa sala.'});
+    return reply(res,200,roomSummary(r));
+   }
+   const active=[...rooms.values()].filter(r=>r.phase!=='finished'&&Date.now()-r.seen<game.reconnectGrace);
+   return reply(res,200,active.map(roomSummary));
+  }
+  if(req.method==='POST'&&url.pathname==='/api/join') {
+   const address=req.socket.remoteAddress, previous=joinAttempts.get(address);
+   const attempt=previous&&Date.now()<previous.until?previous:{count:0,until:Date.now()+60000};
+   if(attempt.count>=60)return reply(res,429,{error:'Demasiados intentos. Espera un minuto.'});
+   attempt.count++;joinAttempts.set(address,attempt);
+   const d=await body(req);
+   if(d.password!==undefined&&(typeof d.password!=='string'||d.password.length>64))throw new Error('Contraseña inválida.');
+   const password=d.password||'';
+   let r=rooms.get(String(d.code||'').toUpperCase().trim());
+   if(d.create) {
+    if(rooms.size>=500) throw new Error('Servidor lleno.');
+    if(password&&password.length<4)throw new Error('La contraseña debe tener entre 4 y 64 caracteres.');
+    let code;
+    do {code=randomBytes(4).toString('hex').slice(0,6).toUpperCase();} while(rooms.has(code));
+    r=game.room(code);
+    if(password){const salt=randomBytes(16);r.password={salt,hash:await derivePassword(password,salt,32)};}
+   }
+   if(!r) throw new Error('No encontramos esa sala.');
+   if(!d.create&&r.password) {
+    const attemptKey=req.socket.remoteAddress+':'+r.code, previous=passwordAttempts.get(attemptKey);
+    if(previous&&Date.now()<previous.until&&previous.count>=8)return reply(res,429,{error:'Demasiados intentos. Espera un minuto.'});
+    const attempt=previous&&Date.now()<previous.until?previous:{count:0,until:Date.now()+60000};
+    attempt.count++;passwordAttempts.set(attemptKey,attempt);
+    const candidate=await derivePassword(password,r.password.salt,32);
+    if(!timingSafeEqual(candidate,r.password.hash)) {
+     return reply(res,403,{error:'Contraseña de sala incorrecta.'});
+    }
+    passwordAttempts.delete(attemptKey);
+   }
+   const identity=accounts.has(d.identity)?d.identity:key();
+   const stats=accounts.get(identity)||{games:0,wins:0,karma:0};
+   const token=key(), id=key().slice(0,16);
+   const p=game.add(r,id,d,stats);
+   if(!r.tokens) r.tokens=new Map();
+   r.tokens.set(token,id); accounts.set(identity,stats);
+   p.seen=r.seen=Date.now(); rooms.set(r.code,r);
+   return reply(res,200,{token,identity,code:r.code});
+  }
+  if(url.pathname==='/api/room'&&['GET','POST'].includes(req.method)) {
+   const d=req.method==='POST'?await body(req):null;
+   const r=rooms.get(url.searchParams.get('code'));
+   const id=r?.tokens.get(req.headers.authorization);
+   if(!id) return reply(res,401,{error:r?.revokedTokens?.has(req.headers.authorization)?'El anfitrión te expulsó de la sala. Puedes volver a unirte.':'Sesión de sala caducada.'});
+   const p=r.players.find(q=>q.id===id);
+   p.seen=r.seen=Date.now(); update(r);
+   if(d) {
+    game.act(r,p,d);
+    if(d.action==='kick'){
+     if(!r.revokedTokens)r.revokedTokens=new Set();
+     for(const [token,playerId] of r.tokens)if(playerId===d.target){r.tokens.delete(token);r.revokedTokens.add(token);}
+     while(r.revokedTokens.size>100)r.revokedTokens.delete(r.revokedTokens.values().next().value);
+    }
+    update(r);
+   }
+   const {tokens,seen,...state}=view(r,p);
+   return reply(res,200,state);
+  }
+  const normal=url.pathname==='/'?'index.html':url.pathname.slice(1);
+  if(req.method==='GET'&&Object.hasOwn(files,normal)) {
+   res.writeHead(200,{'Content-Type':types[normal]+(types[normal].startsWith('image/')?'':'; charset=utf-8'),'X-Content-Type-Options':'nosniff'});
+   return res.end(files[normal]);
+  }
+  reply(res,404,{error:'Página no encontrada.'});
+ } catch(e) {reply(res,400,{error:e.message});}
+});
+if(require.main===module) {
+ const port=Number(process.env.PORT||3000);
+ server.listen(port,'0.0.0.0',()=>console.log('Campo Grobal · http://localhost:'+port));
+}
+module.exports=server;
