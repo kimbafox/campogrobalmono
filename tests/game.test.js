@@ -1,5 +1,8 @@
 const {test,after,before}=require('node:test');
 const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const vm=require('node:vm');
 const game=require('../backend/game');
 const boards=require('../backend/board');
 const server=require('../backend/server');
@@ -127,6 +130,26 @@ test('World board has the exact 64-space layout, groups, prices and special spac
  assert.ok(board.filter(t=>t.type==='hub').every(t=>t.price===350));
  assert.ok(board.filter(t=>t.type==='service').every(t=>t.price===250));
 });
+test('Every world property has a photo reference',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const declaration=app.slice(app.indexOf('const photoArticles='),app.indexOf('const photoCache='));
+ const articles=vm.runInNewContext(declaration+'\nphotoArticles');
+ const missing=boards.world.filter(tile=>['city','hub','service'].includes(tile.type)&&!articles[tile.name]).map(tile=>tile.name);
+ assert.deepEqual(missing,[]);
+});
+test('Dice animation ignores obsolete frames and limits catch-up after a pause',()=>{
+ const bundle=readFileSync(join(__dirname,'..','frontend','dice3d.bundle.js'),'utf8');
+ const DiceBox=vm.runInNewContext(bundle+'\nwindow.AvenidaDiceBox',{window:{},console,Date:{now:()=>100000}});
+ const box=Object.create(DiceBox.prototype);
+ let steps=0,renders=0,finished=0;
+ Object.assign(box,{running:2,threadid:2,last_time:1000,framerate:1/60,iteration:0,steps:0,
+  world:{step:()=>steps++},scene:{children:[]},renderer:{render:()=>renders++},
+  throwFinished:()=>true,fitDice:()=>true,animateAfterThrow:()=>{}});
+ box.animateThrow(1,()=>finished++);
+ assert.equal(steps,0);assert.equal(renders,0);assert.equal(finished,0);
+ box.animateThrow(2,()=>finished++);
+ assert.ok(steps<=6);assert.ok(steps>0);assert.equal(renders,1);assert.equal(finished,1);
+});
 test('Network room shares state between clients, restricts actions, and serves frontend',async()=>{
  const call=async(path,data,token)=>{
   const res=await fetch(root+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
@@ -151,6 +174,11 @@ test('Network room shares state between clients, restricts actions, and serves f
  assert.equal(flag.status,200);assert.match(flag.headers.get('content-type'),/^image\/svg\+xml/);
  const newImage=await fetch(root+'/jugadores/peon_caballero.png');
  assert.equal(newImage.status,200);assert.equal(newImage.headers.get('content-type'),'image/png');
+ for(const id of ['angel','guerrera','maga','sonic']){
+  const picture=await fetch(root+'/jugadores/'+id+'.png');
+  assert.equal(picture.status,200);assert.equal(picture.headers.get('content-type'),'image/png');
+  assert.deepEqual(Buffer.from(await picture.arrayBuffer()).subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
+ }
  for(const name of ['salida','carcel','vacaciones','ir-carcel']){
   const picture=await fetch(root+'/imagenes/'+name+'.svg');
   assert.equal(picture.status,200);assert.match(picture.headers.get('content-type'),/^image\/svg\+xml/);
@@ -163,6 +191,11 @@ test('Network room shares state between clients, restricts actions, and serves f
  const path='/api/room?code='+a.code;
  assert.equal((await call(path))[0],401);
  const lobby=(await call(path,undefined,a.token))[1];
+ for(const id of ['angel','guerrera','maga','sonic']){
+  assert.ok(lobby.tokenCatalog.some(token=>token.id===id));
+  const [status,updated]=await call(path,{action:'profile',name:'Leo',icon:id},b.token);
+  assert.equal(status,200);assert.equal(updated.players.find(player=>player.id===updated.me).icon,id);
+ }
  assert.notEqual(lobby.players[0].icon,lobby.players[1].icon);
  const occupied=lobby.players[0].icon;
  const [duplicate,error]=await call(path,{action:'profile',name:'Leo',icon:occupied},b.token);

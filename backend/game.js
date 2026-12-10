@@ -16,7 +16,9 @@ const tokens = [
  {id:'peon_cantante_turquesa',name:'Cantante turquesa'}, {id:'peon_hechicero',name:'Hechicero'},
  {id:'peon_heroe_bicolor',name:'Héroe bicolor'}, {id:'peon_insecto',name:'Insecto'},
  {id:'peon_maga_de_hielo',name:'Maga de hielo'}, {id:'peon_mistico_dorado',name:'Místico dorado'},
- {id:'peon_orco',name:'Orco'}, {id:'peon_soldado_azul',name:'Soldado azul'}
+ {id:'peon_orco',name:'Orco'}, {id:'peon_soldado_azul',name:'Soldado azul'},
+ {id:'angel',name:'Ángel'}, {id:'guerrera',name:'Guerrera'},
+ {id:'maga',name:'Maga'}, {id:'sonic',name:'Sonic'}
 ];
 const defaults = {map:'classic', auction:true, even:true, mortgage:true, teams:false, jackpot:false, doubleStart:false, tradeOutside:true, cash:1500, clock:60, jailBail:50};
 const capacities = {classic:6,global:8,world:12};

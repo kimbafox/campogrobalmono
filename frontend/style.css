@@ -431,6 +431,62 @@ button{transition:background-color .15s ease,box-shadow .15s ease}
 .room-card-tokens .token,.room-detail-players .token{width:34px;height:34px}
 .room-detail-players{justify-content:flex-start}
 .room-list-error{color:#ffb5c3}
+.welcome{max-width:1180px;min-height:auto;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);gap:22px;padding:clamp(12px,3vw,32px) 0}
+.welcome .hero,.welcome .panel{border:1px solid #55456f;border-radius:20px;box-shadow:0 18px 45px #09061255}
+.welcome .hero{min-height:390px;display:flex;align-items:center;gap:clamp(12px,2vw,30px);padding:clamp(24px,4vw,48px);background:radial-gradient(circle at 20% 20%,#9070dc77,transparent 55%),linear-gradient(135deg,#382752,#211a36)}
+.welcome .hero::before{background:radial-gradient(#ffffff25 1px,transparent 1.5px) 0 0/14px 14px;mask-image:linear-gradient(135deg,#000,transparent 75%)}
+.welcome .hero-logo-title{flex:0 1 43%;margin:0}
+.welcome .hero-logo{width:100%;max-width:220px;margin:0;animation:none;filter:drop-shadow(0 10px 18px #100d1a90)}
+.hero-copy{display:grid;gap:14px;max-width:320px}
+.home-kicker{color:#c6abff;font-size:.7rem;font-weight:850;letter-spacing:.13em;text-transform:uppercase}
+.welcome .hero p{padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:#f8f5ff;font-size:clamp(1.15rem,2vw,1.6rem);font-weight:750;line-height:1.35}
+.hero-features{display:flex;flex-wrap:wrap;gap:6px}
+.hero-features span{padding:5px 9px;border:1px solid #ffffff30;border-radius:999px;background:#ffffff0d;color:#e3daf5;font-size:.7rem;font-weight:750}
+.welcome .registration{gap:14px;padding:clamp(22px,3vw,32px);background:#241d35}
+.registration-heading{display:grid;gap:5px;margin-bottom:4px}
+.registration-heading h2{color:#fff;font-size:1.65rem;letter-spacing:-.04em}
+.registration-heading p,.rooms-description{color:#bdb2cd;font-size:.86rem}
+.welcome label{gap:7px;color:#e9e1f4;font-size:.82rem}
+.welcome input{min-height:46px;padding:10px 13px;border:1px solid #625477;border-radius:9px;background:#181423}
+.welcome input::placeholder{color:#a397b3}
+.welcome button{min-height:46px;border:1px solid #66547e;border-radius:9px;box-shadow:none}
+.registration>button{display:flex;justify-content:center;align-items:center;gap:10px}
+.registration>button.primary{border-color:#a784ff;background:linear-gradient(120deg,#7444df,#9564f0)}
+.registration>button.primary:hover{background:#8651fb}
+.home-divider{display:flex;align-items:center;gap:10px;color:#aa9cb8;font-size:.75rem}
+.home-divider::before,.home-divider::after{content:'';flex:1;height:1px;background:#51445f}
+.welcome .rooms-panel{gap:18px;padding:clamp(20px,3vw,28px);background:#211b31}
+.rooms-heading h2{margin:4px 0;font-size:1.3rem}
+.welcome #refreshRooms{padding:8px 13px}
+.welcome .room-card{padding:14px;border:1px solid #514361;background:#2c243e}
+.welcome .room-card:hover{border-color:#9c7bc6;background:#392c52}
+.welcome .room-card-players>strong{padding:5px 9px;border-radius:7px;background:#1a1529;color:#e8dafa;font-size:.8rem}
+@media(max-width:760px){
+ .welcome{grid-template-columns:minmax(0,1fr);gap:12px;padding:4px 0}
+ .welcome .hero{min-height:0;padding:20px;gap:16px}
+ .welcome .hero-logo-title{flex:0 0 96px}
+ .welcome .hero p{font-size:1rem}
+ .hero-copy{gap:8px}
+ .welcome .registration,.welcome .rooms-panel{padding:20px}
+ .registration-heading h2{font-size:1.35rem}
+ .rooms-heading{align-items:flex-start}
+ .rooms-description{max-width:30ch}
+}
+@media(max-width:390px){
+ .welcome .hero-logo-title{flex-basis:70px}
+ .hero-features span{font-size:.64rem}
+}
+@media(max-height:600px) and (orientation:landscape){
+ .welcome{gap:10px;padding:4px 0}
+ .welcome .hero{min-height:0;padding:16px;gap:14px}
+ .welcome .hero-logo-title{flex:0 0 100px}
+ .welcome .hero p{font-size:1rem}
+ .hero-copy{gap:8px}
+ .welcome .registration{gap:8px;padding:16px}
+ .registration-heading h2{font-size:1.25rem}
+ .welcome input,.welcome button{min-height:40px}
+ .welcome .rooms-panel{padding:16px}
+}
 @media(max-width:1160px) and (min-width:761px){
  .city-flag{width:20px;height:20px;top:-7px}
  .tile .city-name{top:15px}

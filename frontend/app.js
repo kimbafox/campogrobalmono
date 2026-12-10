@@ -45,11 +45,22 @@ const photoArticles={
  'El Salvador':'San Salvador', 'Guatemala':'Ciudad de Guatemala', 'México':'Ciudad de México',
  'Cuba':'La Habana', 'República Dominicana':'Santo Domingo', 'Haití':'Puerto Príncipe',
  'Jamaica':'Kingston (Jamaica)', 'Canadá':'Ottawa', 'Estados Unidos':'Washington D. C.',
- 'Alemania':'Berlín', 'España':'Madrid', 'Francia':'París', 'Italia':'Roma', 'Portugal':'Lisboa'
+ 'Alemania':'Berlín', 'España':'Madrid', 'Francia':'París', 'Italia':'Roma', 'Portugal':'Lisboa',
+ 'Mérida':'Mérida (México)', 'Madrid':'Madrid', 'Barcelona':'Barcelona', 'Sevilla':'Sevilla',
+ 'Berlín':'Berlín', 'Múnich':'Múnich', 'Hamburgo':'Hamburgo', 'Colonia':'Colonia (Alemania)',
+ 'Moscú':'Moscú', 'San Petersburgo':'San Petersburgo', 'Kazán':'Kazán',
+ 'Pekín':'Pekín', 'Shanghái':'Shanghái', 'Cantón':'Cantón (China)', 'Chengdu':'Chengdu',
+ 'Nueva York':'Nueva York', 'Chicago':'Chicago', 'Los Ángeles':'Los Ángeles',
+ 'Barajas':'File:Barajas September 2016-5.jpg', 'Pekín Capital':'Aeropuerto Internacional de Pekín-Capital',
+ 'Rusia':'Moscú', 'China':'Pekín',
+ 'Empresa de electricidad':'File:Transmission towers at sunset in East Texas.jpg',
+ 'Empresa de agua':'File:The coagulation and filtration processes at a drinking water treatment plant. (14868618507).jpg',
+ 'Empresa de gas':'File:Gasoducto junto a la B-145, Chile, 2016-02-09, DD 32.JPG',
+ 'Empresa de telecomunicaciones':'File:Telecommunications towers of Bukit Nyabau, Bintulu.jpg'
 };
 const photoCache=new Map();
 let state, session, feed='history', busy=false, polling=false, sound=false, audio, toastTimer;
-let diceRenderer, diceRendererReady, dice3dFailed=false;
+let diceRenderer, diceRendererReady, dice3dFailed=false, diceRequestId=0;
 let balanceRoom='';
 const lastBalances=new Map(), balanceChanges=new Map(), balanceDuration=1800;
 const urlCode=new URLSearchParams(location.search).get('sala');
@@ -520,7 +531,10 @@ function renderSpeech(){
 }
 function property(i) {
  const t=state.board[i], a=state.assets[i], owner=person(a.owner), content=el('div',undefined,'stack');
- if(photoArticles[t.name])content.append(propertyPhoto(t.name));
+ if(photoArticles[t.name]){
+  content.append(propertyPhoto(t.name));
+  if(t.type==='service')content.append(el('small','Imagen ilustrativa de infraestructura.','muted'));
+ }
  if(t.country)content.append(el('p',[t.country,t.era].filter(Boolean).join(' · '),'eyebrow'));
  if(t.type==='city'){
   const groupLabel=el('p','Grupo de '+t.country+' · Franja hacia el centro','property-group');
@@ -839,6 +853,7 @@ function moves() {
 function drawDice(){
  const tray=$('dice'), key=[state.code,state.rollId,state.dice.join(',')].join(':');
  if(tray.dataset.key===key)return;
+ diceRequestId++;
  tray.dataset.key=key;
  tray.hidden=!state.dice.length;
  $('diceResult').hidden=!state.dice.length;
@@ -848,11 +863,12 @@ function drawDice(){
   if(diceRenderer?.initialized)diceRenderer.clearDice();
   return;
  }
- if(dice3dFailed||matchMedia('(prefers-reduced-motion: reduce)').matches)return drawDiceFallback(state.dice);
+ if(dice3dFailed||!tray.clientWidth||!tray.clientHeight||matchMedia('(prefers-reduced-motion: reduce)').matches)return drawDiceFallback(state.dice);
  void drawDice3d(state.dice,key);
 }
 async function drawDice3d(values,key){
- const tray=$('dice');
+ const tray=$('dice'), requestId=diceRequestId;
+ let timeout, initialized=false;
  try{
   if(!diceRendererReady){
    if(typeof window.AvenidaDiceBox!=='function')throw new Error('No se pudo cargar el motor 3D.');
@@ -872,19 +888,25 @@ async function drawDice3d(values,key){
    diceRendererReady=diceRenderer.initialize();
   }
   await diceRendererReady;
-  if(tray.dataset.key!==key)return;
+  initialized=true;
+  if(tray.dataset.key!==key||requestId!==diceRequestId)return;
   tray.querySelectorAll('.die-shell').forEach(shell=>shell.remove());
   if(diceRenderer.renderer.domElement.parentNode!==tray)tray.append(diceRenderer.renderer.domElement);
-  await diceRenderer.roll('2d6@'+values.join(','));
+  await Promise.race([
+   diceRenderer.roll('2d6@'+values.join(',')),
+   new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('La animación de los dados tardó demasiado.')),8000);})
+  ]);
+  if(tray.dataset.key!==key||requestId!==diceRequestId)return;
+  if(diceRenderer.diceList.length!==values.length||!diceRenderer.fitDice())throw new Error('Los dados quedaron fuera de la vista.');
  }catch(error){
-  if(tray.dataset.key!==key)return;
-  dice3dFailed=true;
+  if(tray.dataset.key!==key||requestId!==diceRequestId)return;
+  dice3dFailed=!initialized;
   console.error('No se pudo mostrar el dado 3D.',error);
   if(diceRenderer)diceRenderer.running=false;
   tray.replaceChildren();
   drawDiceFallback(values);
-  alertText('No se pudo iniciar el dado 3D. Se mostrarán dados simples.');
- }
+  alertText('No se pudo mostrar la animación 3D. Se mostrarán dados simples.');
+ }finally{clearTimeout(timeout);}
 }
 function drawDiceFallback(values){
  const tray=$('dice');

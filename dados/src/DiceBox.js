@@ -46,7 +46,7 @@ class DiceBox {
 		this.last_time = 0;
 		this.running = false;
 		this.rolling = false;
-		this.threadid;
+		this.threadid = 0;
 
 		this.display = {
 			currentWidth: null,
@@ -389,14 +389,51 @@ class DiceBox {
 			const canvas = this.renderer.domElement;
 			const width = this.container.clientWidth;
 			const height = this.container.clientHeight;
+			if (!width || !height) return false;
 			const needResize = canvas.width !== width || canvas.height !== height;
 			if (needResize) {
+				const scaleX = width / this.display.containerWidth;
+				const scaleY = height / this.display.containerHeight;
+				for (const die of this.diceList) {
+					die.body.position.x *= scaleX;
+					die.body.position.y *= scaleY;
+					die.position.copy(die.body.position);
+				}
 				this.setDimensions(new THREE.Vector2(this.container.clientWidth, this.container.clientHeight))
+				if (!this.rolling) this.fitDice();
 			}
 			return needResize;
 		}
 		const debounceResize = debounce(resize)
 		window.addEventListener("resize", debounceResize)
+		if (typeof ResizeObserver !== 'undefined') {
+			this.resizeObserver = new ResizeObserver(debounceResize);
+			this.resizeObserver.observe(this.container);
+		}
+	}
+
+	fitDice() {
+		if (!this.diceList.length) return true;
+		const box = new THREE.Box3(), point = new THREE.Vector3();
+		for (let attempt = 0; attempt < 16; attempt++) {
+			this.camera.updateMatrixWorld();
+			let visible = true;
+			for (const die of this.diceList) {
+				box.setFromObject(die);
+				for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+					point.set(x, y, z).project(this.camera);
+					if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || Math.abs(point.x) > 0.95 || Math.abs(point.y) > 0.95) visible = false;
+				}
+			}
+			if (visible) {
+				this.renderer.render(this.scene, this.camera);
+				return true;
+			}
+			this.camera.position.z *= 1.2;
+			this.camera.far = Math.max(this.camera.far, this.camera.position.z * 2);
+			this.camera.updateProjectionMatrix();
+		}
+		return false;
 	}
 
 	vectorRand({x, y}) {
@@ -818,10 +855,15 @@ class DiceBox {
 	}
 
 	animateThrow(threadid, callback){
+		if (this.running != threadid) return;
 		this.animstate = 'throw';
 		let time = Date.now();
 		this.last_time = this.last_time || time - (this.framerate*1000);
 		let time_diff = (time - this.last_time) / 1000;
+		if (time_diff > 0.1) {
+			time_diff = 0.1;
+			this.last_time = time - 100;
+		}
 		++this.iteration;
 		let neededSteps = Math.floor(time_diff / this.framerate);
 
@@ -850,9 +892,10 @@ class DiceBox {
 		if (this.running == threadid && this.throwFinished()) {
 			this.running = false;
 			this.rolling = false;
+			this.fitDice();
 			if(callback) callback.call(this, this.notationVectors);
 			
-			this.running = Date.now();
+			this.running = ++this.threadid;
 			this.animateAfterThrow(this.running);
 			return;
 		}
@@ -989,7 +1032,7 @@ class DiceBox {
 
 	async reroll(diceIdArray) {
 		this.rolling = true;
-		this.running = Date.now();
+		this.running = ++this.threadid;
 		this.iteration = 0
 		return new Promise((resolve,reject) => {
 			diceIdArray.forEach(dieId => {
@@ -1073,7 +1116,7 @@ class DiceBox {
 
 			// animate the previously simulated roll
 			this.rolling = true;
-			this.running = Date.now();
+			this.running = ++this.threadid;
 			this.last_time = 0;
 			this.animateThrow(this.running, callback);
 		})
@@ -1140,7 +1183,7 @@ class DiceBox {
 
 		// animate the previously simulated roll
 		this.rolling = true;
-		this.running = Date.now();
+		this.running = ++this.threadid;
 		this.last_time = 0;
 		this.animateThrow(this.running, callback);
 
