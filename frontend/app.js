@@ -8,12 +8,12 @@ const countryColors={Bolivia:'#b4e9c2',Colombia:'#ffe39a',Chile:'#ffbdb4',Argent
  Canadá:'#f4c2b9','Estados Unidos':'#b8c5ed',Alemania:'#f2d594',España:'#ffc6a4',Francia:'#d5b9ef',Italia:'#b7e5b3',Portugal:'#e1bc9e'};
 const classicCountryColors={Bolivia:'#cbb5a0',Perú:'#75d7ec',Chile:'#de81e3',Colombia:'#ffad73',
  Ecuador:'#f1df69',México:'#f18289',Brasil:'#85d88e',Argentina:'#8baef6'};
-const globalCountryColors={...classicCountryColors,Uruguay:'#909040',Paraguay:'#609070'};
-const worldCountryColors={Bolivia:'#86cba0',Perú:'#bca5e3',Colombia:'#d8ba36',Chile:'#dd8b7b',Argentina:'#87bfe4',México:'#906445',Brasil:'#23764b',España:'#dc853b',Alemania:'#808795',Rusia:'#6860ad',China:'#c84348','Estados Unidos':'#304c85'};
+const globalCountryColors={...classicCountryColors,Venezuela:classicCountryColors.Bolivia,Israel:classicCountryColors.Perú,Uruguay:'#909040',Paraguay:'#609070'};
+const worldCountryColors={Bolivia:'#86cba0',Venezuela:'#86cba0',Perú:'#bca5e3',Israel:'#bca5e3',Colombia:'#d8ba36',Chile:'#dd8b7b',Argentina:'#87bfe4',México:'#906445',Brasil:'#23764b',España:'#dc853b',Alemania:'#808795',Rusia:'#6860ad',China:'#c84348','Estados Unidos':'#304c85'};
 const countryFlags={Bolivia:'bo',Colombia:'co',Chile:'cl',Argentina:'ar',Perú:'pe',México:'mx',
  Paraguay:'py',Uruguay:'uy',Ecuador:'ec',Venezuela:'ve',Brasil:'br',Panamá:'pa','Costa Rica':'cr',
  Nicaragua:'ni',Honduras:'hn','El Salvador':'sv',Guatemala:'gt',Cuba:'cu','República Dominicana':'do',
- Haití:'ht', Jamaica:'jm',Canadá:'ca','Estados Unidos':'us',Alemania:'de',España:'es',Francia:'fr',Italia:'it',Portugal:'pt',Rusia:'ru',China:'cn'};
+ Haití:'ht', Jamaica:'jm',Canadá:'ca','Estados Unidos':'us',Alemania:'de',España:'es',Francia:'fr',Italia:'it',Portugal:'pt',Rusia:'ru',China:'cn',Israel:'il'};
 const countryColor=tile=>tile.type==='city'&&state.rules.map==='classic'?classicCountryColors[tile.country]:
  tile.type==='city'&&state.rules.map==='global'?globalCountryColors[tile.country]:tile.type==='city'&&state.rules.map==='world'?worldCountryColors[tile.country]:countryColors[tile.country];
 const groupColor=tile=>tile.type==='city'?countryColor(tile):'#bfc1d4';
@@ -53,13 +53,18 @@ const photoArticles={
  'Nueva York':'Nueva York', 'Chicago':'Chicago', 'Los Ángeles':'Los Ángeles',
  'Barajas':'File:Barajas September 2016-5.jpg', 'Pekín Capital':'Aeropuerto Internacional de Pekín-Capital',
  'Rusia':'Moscú', 'China':'Pekín',
+ 'Coro':'Coro (Venezuela)', 'Caracas':'Caracas', 'Mérida de Venezuela':'Mérida (Venezuela)', 'Maiquetía':'Aeropuerto Internacional de Maiquetía Simón Bolívar',
+ 'Jerusalén':'Jerusalén', 'Haifa':'Haifa', 'Tel Aviv':'Tel Aviv', 'Israel':'Jerusalén',
  'Empresa de electricidad':'File:Transmission towers at sunset in East Texas.jpg',
  'Empresa de agua':'File:The coagulation and filtration processes at a drinking water treatment plant. (14868618507).jpg',
  'Empresa de gas':'File:Gasoducto junto a la B-145, Chile, 2016-02-09, DD 32.JPG',
  'Empresa de telecomunicaciones':'File:Telecommunications towers of Bukit Nyabau, Bintulu.jpg'
 };
 const photoCache=new Map();
-let state, session, feed='history', busy=false, polling=false, sound=false, audio, toastTimer;
+let state, session, feed='history', busy=false, polling=false, sound=true, audio, toastTimer;
+const music=new Audio('/musica-partida.ogg');
+music.loop=true;music.volume=.035;music.preload='none';
+let musicPending=false,musicBlocked=false,musicAwaitingGesture=false;
 let diceRenderer, diceRendererReady, dice3dFailed=false, diceRequestId=0;
 let balanceRoom='';
 const lastBalances=new Map(), balanceChanges=new Map(), balanceDuration=1800;
@@ -215,10 +220,7 @@ async function action(actionName,data={}) {
  busy=true;
  try {
   state=await request('/api/room?code='+session.code,session.token,{...data,action:actionName});
-  if(sound&&actionName==='roll'&&audio){
-   const tone=audio.createOscillator(), volume=audio.createGain();
-   tone.frequency.value=350;volume.gain.value=.09;tone.connect(volume).connect(audio.destination);tone.start();tone.stop(audio.currentTime+.13);
-  }
+  if(['roll','buy','bid'].includes(actionName))playEffect(actionName);
   render();return true;
  } catch(e){if(e.status===401)resetSession();alertText(e.message);return false;} finally{busy=false;}
 }
@@ -246,7 +248,43 @@ $('share').onclick=async()=>{
  try{await navigator.clipboard.writeText(location.href);alertText('Enlace copiado · '+state.code);}
  catch{const input=el('input');input.value=location.href;input.readOnly=true;open('Comparte el enlace',input);input.select();}
 };
-$('sound').onclick=()=>{sound=!sound;if(sound&&window.AudioContext){audio ||= new AudioContext();audio.resume();}$('sound').textContent=sound?'🔊':'🔇';};
+function syncMusic(){
+ if(!sound||!state?.board||state.phase==='finished'){
+  music.pause();return;
+ }
+ if(musicPending||musicBlocked||!music.paused)return;
+ musicPending=true;
+ music.play().catch(err=>{
+  if(!sound||!state?.board||state.phase==='finished')return;
+  musicBlocked=true;musicAwaitingGesture=err.name==='NotAllowedError';
+  alertText(musicAwaitingGesture?'Toca el tablero para activar la música.':'No se pudo reproducir la música de la partida.');
+ }).finally(()=>{musicPending=false;if(!sound||!state?.board||state.phase==='finished')music.pause();});
+}
+function playEffect(kind){
+ if(!sound||!window.AudioContext)return;
+ audio ||= new AudioContext();
+ if(audio.state==='suspended')audio.resume().catch(()=>alertText('No se pudieron activar los efectos de sonido.'));
+ const notes=kind==='victory'?[523,659,784,1047]:kind==='buy'?[523,784]:kind==='bid'?[660]:[260,340,420];
+ const start=audio.currentTime;
+ notes.forEach((frequency,i)=>{
+  const tone=audio.createOscillator(),volume=audio.createGain(),at=start+i*.09;
+  tone.type=kind==='roll'?'triangle':'sine';tone.frequency.value=frequency;
+  volume.gain.setValueAtTime(.0001,at);volume.gain.exponentialRampToValueAtTime(.035,at+.02);
+  volume.gain.exponentialRampToValueAtTime(.0001,at+.18);
+  tone.connect(volume).connect(audio.destination);tone.start(at);tone.stop(at+.19);
+ });
+}
+$('sound').onclick=()=>{
+ sound=!sound;musicBlocked=false;musicAwaitingGesture=false;
+ $('sound').textContent=sound?'🔊':'🔇';
+ $('sound').setAttribute('aria-pressed',String(sound));
+ $('sound').setAttribute('aria-label',sound?'Silenciar música y efectos':'Activar música y efectos');
+ $('sound').title=sound?'Silenciar música y efectos':'Activar música y efectos';
+ syncMusic();
+};
+document.addEventListener('pointerdown',()=>{
+ if(musicBlocked&&musicAwaitingGesture&&sound&&state?.board&&state.phase!=='finished'){musicBlocked=false;musicAwaitingGesture=false;syncMusic();}
+});
 function select(values,current) {
  const s=el('select');
  for(const [value,label] of values){const o=el('option',label);o.value=value;o.selected=String(current)===String(value);s.append(o);}
@@ -262,16 +300,22 @@ $('ruleButton').onclick=()=>{
  const bail=el('input');bail.type='number';bail.min=0;bail.max=1000;bail.step=1;bail.required=true;bail.value=state.rules.jailBail;
  map.disabled=clock.disabled=cash.disabled=bail.disabled=!edit;
  form.append(edit?field('Tablero',map):el('p','Tablero · '+maps.find(([id])=>id===state.rules.map)[1]),field('Tiempo base',clock),field('Efectivo inicial ($)',cash),field('Fianza de la cárcel ($)',bail));
+ const countries=el('fieldset'), countryLegend=el('legend','Países alternativos');
+ const bolivia=select([['false','Bolivia'],['true','Venezuela']],state.rules.countries.Bolivia);
+ const peru=select([['false','Perú'],['true','Israel']],state.rules.countries.Perú);
+ bolivia.disabled=peru.disabled=!edit;
+ countries.append(countryLegend,field('Grupo de Bolivia',bolivia),field('Grupo de Perú',peru));form.append(countries);
  const toggles={};
  for(const [key,label] of Object.entries(labels)){
   const c=el('input');c.type='checkbox';c.checked=state.rules[key];c.disabled=!edit;toggles[key]=c;form.append(field(label,c));
  }
  const requiredWorldRules=()=>{for(const key of ['even','mortgage','auction']){toggles[key].disabled=!edit||map.value==='world';if(map.value==='world')toggles[key].checked=true;}};
- map.onchange=()=>{cash.value=map.value==='world'?3500:1500;bail.value=map.value==='world'?100:50;requiredWorldRules();};
+ map.onchange=()=>{cash.value=map.value==='world'?3500:1500;bail.value=map.value==='world'?100:50;countries.hidden=map.value==='classic';requiredWorldRules();};
+ countries.hidden=map.value==='classic';
  requiredWorldRules();
  if(edit)form.append(button('Guardar reglas',async()=>{
   if(!cash.reportValidity()||!bail.reportValidity())return;
-  const data={map:map.value,clock:Number(clock.value),cash:Number(cash.value),jailBail:Number(bail.value)};
+  const data={map:map.value,clock:Number(clock.value),cash:Number(cash.value),jailBail:Number(bail.value),countries:{Bolivia:bolivia.value==='true',Perú:peru.value==='true'}};
   for(const [key,c] of Object.entries(toggles))data[key]=c.checked;
   if(await action('rules',data))$('dialog').close();
  },'primary'));
@@ -296,6 +340,7 @@ function editProfile() {
  form.append(save);form.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));d.team=Number(d.team??p.team);if(await action('profile',d))$('dialog').close();};
  open('Catálogo de fichas',form);
 }
+let previewRoom='',previewSelection=0;
 function renderLobby(){
  $('roomCode').textContent='Código de sala · '+state.code;
  $('lobbyMap').textContent=maps.find(([id])=>id===state.rules.map)[1];
@@ -303,13 +348,25 @@ function renderLobby(){
  $('lobbyCount').textContent=state.players.length+' / '+state.maxPlayers;
  const preview=$('lobbyBoard'), side=state.mapPreview.length/4;
  preview.style.setProperty('--preview-side',side-1);
- const center=el('div','CAMPO GROBAL','lobby-board-center');center.style.gridArea='2 / 2 / '+(side+1)+' / '+(side+1);
+ if(previewRoom!==state.code){previewRoom=state.code;previewSelection=0;}
+ if(previewSelection>=state.mapPreview.length)previewSelection=0;
+ const center=el('div',undefined,'lobby-board-center');center.style.gridArea='2 / 2 / '+(side+1)+' / '+(side+1);
+ center.setAttribute('aria-live','polite');
+ const showPreview=i=>{
+  previewSelection=i;
+  const tile=state.mapPreview[i];
+  center.replaceChildren(el('strong',tile.name),el('span',tile.country||'Casilla especial'));
+  if(tile.country)center.prepend(flagImage(tile.country,'lobby-center-flag','Bandera de '+tile.country));
+ };
+ showPreview(previewSelection);
  preview.replaceChildren(center,...state.mapPreview.map((tile,i)=>{
-  const cell=el('div',undefined,'lobby-tile lobby-tile-'+tile.type);
+  const cell=button('',()=>showPreview(i),'lobby-tile lobby-tile-'+tile.type);
   const [row,column]=position(i,side);cell.style.gridArea=row+' / '+column;
   if(tile.country&&countryColor(tile))cell.style.setProperty('--preview-color',countryColor(tile));
   if(tile.group!==undefined)cell.style.setProperty('--preview-band',groupColor(tile));
-  cell.title=tile.name;cell.setAttribute('aria-label',tile.name);
+  if(tile.country)cell.append(flagImage(tile.country,'lobby-flag',''));
+  else cell.append(el('span',tileSymbol(tile)||'','lobby-symbol'));
+  cell.title=[tile.name,tile.country].filter(Boolean).join(' · ');cell.setAttribute('aria-label',cell.title);
   return cell;
  }));
  $('lobbyPlayers').replaceChildren(...state.players.map(p=>{
@@ -326,6 +383,7 @@ function renderLobby(){
  }));
  const settings=$('lobbySettings');
  const summary=[['Dinero inicial',money(state.rules.cash,true)],['Tiempo por turno',state.rules.clock+' s'],['Fianza',money(state.rules.jailBail,true)],['Acceso',state.protected?'Con contraseña':'Código de sala'],['Reconexión','3 minutos']];
+ if(state.rules.map!=='classic')summary.push(['Países',`${state.rules.countries.Bolivia?'Venezuela':'Bolivia'} · ${state.rules.countries.Perú?'Israel':'Perú'}`]);
  settings.replaceChildren(...summary.map(([name,value])=>{const row=el('div',undefined,'lobby-setting');row.append(el('span',name),el('strong',value));return row;}));
  const options=el('div',undefined,'lobby-options');
  for(const [key,label] of Object.entries(labels))options.append(el('span',(state.rules[key]?'✓ ':'✕ ')+label,state.rules[key]?'enabled':'disabled'));
@@ -384,10 +442,10 @@ function layoutBoard(){
 compactScreen.addEventListener('change',layoutBoard);
 layoutBoard();
 function position(i,side){
- if(i<=side)return [side+1,side+1-i];
- if(i<=side*2)return [side*2+1-i,1];
- if(i<=side*3)return [1,i-side*2+1];
- return [i-side*3+1,side+1];
+ if(i<=side)return [1,i+1];
+ if(i<=side*2)return [i-side+1,side+1];
+ if(i<=side*3)return [side+1,side*3+1-i];
+ return [side*4+1-i,1];
 }
 function drawBoard() {
  const board=$('board'), n=state.board.length/4;
@@ -405,7 +463,7 @@ function drawBoard() {
    mobileButton.append(el('span',(i+1)+'. '+t.name+(t.country?' · '+t.country:''),'mobile-space-name'),el('span',undefined,'mobile-improvements'));
    mobileSpaces.append(mobileButton);
    const [row,column]=position(i,n);b.style.gridArea=row+' / '+column;
-   b.dataset.side=i%n===0?'corner':i<n?'bottom':i<n*2?'left':i<n*3?'top':'right';
+   b.dataset.side=i%n===0?'corner':i<n?'top':i<n*2?'right':i<n*3?'bottom':'left';
    if(t.price)b.style.setProperty('--band',groupColor(t));
    if(countryColor(t)){b.dataset.country=t.country;b.style.setProperty('--country-color',countryColor(t));}
    b.title=[t.name,t.country,t.era].filter(Boolean).join(' · ');
@@ -426,17 +484,30 @@ function drawBoard() {
     b.append(price);
    }
    const marks=el('span',undefined,'improvements');marks.setAttribute('aria-hidden','true');
-   b.append(el('span',undefined,'pieces'),marks);board.append(b);
+   if(t.type==='jail'){
+    const zones=el('span',undefined,'jail-zones');
+    for(const [cls,label] of [['prisoners','Presos'],['visitors','Visitas']]){
+     const zone=el('span',undefined,'jail-zone jail-'+cls);
+     zone.append(el('span',label,'jail-label'),el('span',undefined,'pieces'));zones.append(zone);
+    }
+    b.append(zones);
+   }else b.append(el('span',undefined,'pieces'));
+   b.append(marks);board.append(b);
   });
  }
  board.querySelectorAll('.tile').forEach((b,i)=>{
   const a=state.assets[i], owner=person(a.owner);
   b.dataset.owner=a.owner||'';b.style.setProperty('--owner',owner?.color||'transparent');b.classList.toggle('mortgaged',a.mortgage);
-  const players=state.players.filter(p=>p.pos===i&&!p.out), pieces=b.querySelector('.pieces');
-  pieces.style.setProperty('--columns',Math.min(players.length||1,4));
-  pieces.replaceChildren(...players.map(p=>{
-   const piece=badge(p);piece.dataset.player=p.id;piece.classList.toggle('in-motion',movingPieces.has(p.id));return piece;
-  }));
+  const players=state.players.filter(p=>p.pos===i&&!p.out);
+  const groups=state.board[i].type==='jail'
+   ?[[b.querySelector('.jail-prisoners .pieces'),players.filter(p=>p.jail)],[b.querySelector('.jail-visitors .pieces'),players.filter(p=>!p.jail)]]
+   :[[b.querySelector('.pieces'),players]];
+  for(const [pieces,occupants] of groups){
+   pieces.style.setProperty('--columns',Math.min(occupants.length||1,4));
+   pieces.replaceChildren(...occupants.map(p=>{
+    const piece=badge(p);piece.dataset.player=p.id;piece.classList.toggle('in-motion',movingPieces.has(p.id));return piece;
+   }));
+  }
   const marks=b.querySelector('.improvements'), mobileButton=$('mobileSpaces').children[i], mobileMarks=mobileButton.querySelector('.mobile-improvements');
   const status=a.mortgage?'Hipotecada':a.level===5?'Hotel':a.level?`${a.level} ${a.level===1?'casa':'casas'}`:'';
   const indicator=a.mortgage?'🔒':a.level===5?'🏨':a.level?'🏠 '+a.level:'';
@@ -445,7 +516,8 @@ function drawBoard() {
   mobileMarks.textContent=status?(a.level&&a.level!==5?'🏠 '+status:indicator+' '+status):'';
   mobileMarks.hidden=!status;mobileMarks.setAttribute('aria-hidden','true');
   const tile=state.board[i],specialInfo=tile.type==='robbery'?'$200 / $500':tile.type==='loan'?'$100 / $500 / $1000 · 3 vueltas':'';
-  const label=[tile.name,tile.country,tile.price?money(tile.price,true):tile.amount?money(tile.amount,true):specialInfo,status].filter(Boolean).join(' · ');
+  const jailInfo=tile.type==='jail'?['Presos: '+(players.filter(p=>p.jail).map(p=>p.name).join(', ')||'ninguno'),'Visitas: '+(players.filter(p=>!p.jail).map(p=>p.name).join(', ')||'ninguna')].join(' · '):'';
+  const label=[tile.name,tile.country,tile.price?money(tile.price,true):tile.amount?money(tile.amount,true):specialInfo,status,jailInfo].filter(Boolean).join(' · ');
   b.title=[label,state.board[i].era].filter(Boolean).join(' · ');b.setAttribute('aria-label',label);
   mobileButton.setAttribute('aria-label',(i+1)+'. '+label);
  });
@@ -465,22 +537,25 @@ function animatePiece(player,from){
   return {x:r.left-bounds.left+r.width/2-half,y:r.top-bounds.top+r.height/2-half};
  };
  const direct=player.movement?.direct&&player.movement.to===player.pos;
- const path=player.movement?.from===from&&player.movement.path?.at(-1)===player.pos
-  ?player.movement.path:Array.from({length:(player.pos-from+tiles.length)%tiles.length},(_,i)=>(from+i+1)%tiles.length);
- const steps=path.length,frames=[];
+ const recorded=player.movement?.from===from&&Array.isArray(player.movement.path);
+ const path=recorded&&(direct||player.movement.path.at(-1)===player.pos)
+  ?player.movement.path:direct?[]:Array.from({length:(player.pos-from+tiles.length)%tiles.length},(_,i)=>(from+i+1)%tiles.length);
+ const steps=path.length,walkDuration=steps?Math.min(2400,Math.max(500,steps*180)):0;
+ const duration=walkDuration+(direct?700+(steps?350:0):0),frames=[];
+ const addFrame=(position,offset)=>frames.push({transform:`translate(${position.x}px, ${position.y}px)`,offset});
+ addFrame(point(from),0);
+ for(let i=1;i<=steps;i++){
+  const before=point(i===1?from:path[i-2]),current=point(path[i-1]);
+  addFrame({x:(before.x+current.x)/2,y:(before.y+current.y)/2-8},(i-.5)/steps*walkDuration/duration);
+  addFrame(current,i/steps*walkDuration/duration);
+ }
  if(direct){
-  const a=point(from),b=point(player.pos);
-  frames.push({transform:`translate(${a.x}px, ${a.y}px)`},{transform:`translate(${b.x}px, ${b.y}px)`});
+  if(steps)addFrame(point(path.at(-1)),(walkDuration+350)/duration);
+  const jailZone=tiles[player.pos].querySelector('.jail-prisoners');
+  const target=jailZone?.getBoundingClientRect();
+  addFrame(target?{x:target.left-bounds.left+target.width/2-half,y:target.top-bounds.top+target.height/2-half}:point(player.pos),1);
  }
- for(let i=0;!direct&&i<=steps;i++){
-  const current=point(i?path[i-1]:from);
-  if(i){
-   const before=point(i===1?from:path[i-2]);
-   frames.push({transform:`translate(${(before.x+current.x)/2}px, ${(before.y+current.y)/2-8}px)`,offset:(i-.5)/steps});
-  }
-  frames.push({transform:`translate(${current.x}px, ${current.y}px)`,offset:i/steps});
- }
- const animation=piece.animate(frames,{duration:direct?700:Math.min(2400,Math.max(500,steps*180)),easing:'linear'});
+ const animation=piece.animate(frames,{duration,easing:'linear'});
  movingPieces.set(player.id,animation);
  const destination=Array.from(board.querySelectorAll('.pieces .token')).find(token=>token.dataset.player===player.id);
  if(destination)destination.classList.add('in-motion');
@@ -812,6 +887,7 @@ function moves() {
  drawDice();
  $('recent').replaceChildren(...state.log.slice(-2).map(line=>el('p',line)));
  controls.replaceChildren();
+ if(state.phase==='finished')controls.append(button('Ver resultado',showVictory,'primary'));
  const add=(text,cmd,params,cls)=>{const b=button(text,()=>action(cmd,params),cls);controls.append(b);return b;};
  if(state.phase!=='auction'&&mine) {
   if(state.phase==='roll'){add(p.jail?'Tirar para sacar dobles':'Tirar dados','roll',{},'primary');if(p.jail){c.append(el('p',p.jail+' intentos restantes','muted'));add('Pagar '+money(state.rules.jailBail,true),'bail');if(p.cards)add('Usar salvoconducto','card');}}
@@ -1217,14 +1293,32 @@ function renderAnnouncements(){
  }
  showAnnouncement();
 }
+let victoryRoom='';
+function showVictory(){
+ const winners=$('victoryWinners'), ranking=$('victoryRanking');
+ winners.replaceChildren(...state.winners.map(id=>{
+  const p=person(id), item=el('div',undefined,'victory-winner');
+  item.append(badge(p),el('strong',p.name));return item;
+ }));
+ const entries=state.eliminations.map(({player,reason})=>{
+  const p=person(player), item=el('li');
+  item.append(badge(p),el('strong',p.name),el('small',reason==='left'?'Abandonó':'En quiebra'));return item;
+ });
+ ranking.replaceChildren(...entries);
+ if(!entries.length)ranking.append(el('li','Sin eliminaciones'));
+ const dialog=$('victory');dialog.hidden=false;if(!dialog.open)dialog.showModal();
+}
+$('closeVictory').onclick=()=>$('victory').close();
+$('victory').addEventListener('close',()=>$('victory').hidden=true);
 let lastMatch='',lastLobby='';
 function render() {
+ syncMusic();
  $('home').hidden=!!state;$('toolbar').hidden=!state;$('lobby').hidden=state?.phase!=='lobby';$('match').hidden=!state?.board;
  if(!state||state.phase!=='auction')$('auctionPanel').hidden=true;
  if(!state){
   lastMatch='';lastLobby='';shownSpecialKey='';feed='history';mobileChatOpened=false;$('match').dataset.mobilePanel='actions';
   for(const item of $('mobileGameNav').children)item.setAttribute('aria-pressed',String(item.dataset.panel==='actions'));
-  $('tradeAlert').hidden=true;resetAnnouncements();resetBalances();resetSpeech();return;
+  $('tradeAlert').hidden=true;if($('victory').open)$('victory').close();$('victory').hidden=true;victoryRoom='';resetAnnouncements();resetBalances();resetSpeech();return;
  }
  if(!state.board){const signature=JSON.stringify(state);if(lastLobby!==signature){lastLobby=signature;renderLobby();}return;}
  $('match').classList.toggle('world-mode',state.rules.map==='world');
@@ -1234,5 +1328,6 @@ function render() {
  if(lastMatch===signature){updateClock();return;}
  lastMatch=signature;
  trackBalances();drawBoard();renderSpeech();moves();renderAuction();roster();renderFeed();renderAnnouncements();syncSpecialDialog();
+ if(state.phase==='finished'&&victoryRoom!==state.code){victoryRoom=state.code;playEffect('victory');showVictory();}
 }
 setInterval(poll,850);setInterval(updateClock,250);setInterval(refreshRoomList,5000);poll();void refreshRoomList();

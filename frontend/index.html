@@ -5,7 +5,7 @@
 <title>Campo Grobal</title><link rel="icon" href="/imagenes/logo.png" type="image/png"><link rel="stylesheet" href="/style.css"><script src="/dice3d.bundle.js" defer></script><script src="/app.js" defer></script>
 </head>
 <body>
-<header class="top"><div class="brand"><img class="brand-logo" src="/imagenes/logo.png" alt=""> Campo Grobal</div><nav id="toolbar" hidden><button id="share" aria-label="Compartir sala"><span class="full-label">Compartir sala</span><span class="short-label">Compartir</span></button><button id="ruleButton">⚙ Reglas</button><button id="sound">🔇</button><button id="exit">Salir</button></nav></header>
+<header class="top"><div class="brand"><img class="brand-logo" src="/imagenes/logo.png" alt=""> Campo Grobal</div><nav id="toolbar" hidden><button id="share" aria-label="Compartir sala"><span class="full-label">Compartir sala</span><span class="short-label">Compartir</span></button><button id="ruleButton">⚙ Reglas</button><button id="sound" type="button" aria-label="Silenciar música y efectos" aria-pressed="true" title="Silenciar música y efectos">🔊</button><button id="exit">Salir</button></nav></header>
 <main>
 <section id="home" class="welcome">
  <div class="hero">
@@ -26,7 +26,7 @@
 <section id="lobby" class="lobby" hidden>
  <div class="lobby-heading"><div><p class="eyebrow">Prepara tu aventura</p><h1>Sala de espera</h1><p id="roomCode"></p></div><div id="lobbyActions"></div></div>
  <div class="lobby-layout">
-  <section class="panel lobby-map-panel"><div class="lobby-section-heading"><div><p class="eyebrow">Vista previa</p><h2 id="lobbyMap"></h2></div><span id="lobbyMapCount"></span></div><div id="lobbyBoard" aria-label="Vista previa del tablero"></div></section>
+  <section class="panel lobby-map-panel"><div class="lobby-section-heading"><div><p class="eyebrow">Vista previa · selecciona una casilla</p><h2 id="lobbyMap"></h2></div><span id="lobbyMapCount"></span></div><div id="lobbyBoard" aria-label="Vista previa del tablero"></div></section>
   <div class="lobby-side">
    <section class="panel"><div class="lobby-section-heading"><h2>Jugadores</h2><span id="lobbyCount"></span></div><div id="lobbyPlayers"></div></section>
    <section class="panel"><h2>Ajustes de la partida</h2><div id="lobbySettings"></div></section>
@@ -63,6 +63,15 @@
 </aside>
 <div id="tradeAlert" role="status" hidden></div>
 <div id="achievement" class="achievement" role="status" aria-live="polite" hidden></div>
+<dialog id="victory" class="victory" aria-labelledby="victoryTitle" hidden>
+ <div class="victory-card">
+  <button id="closeVictory" type="button" class="victory-close" aria-label="Cerrar resultado">✕</button>
+  <p class="victory-kicker">¡Partida terminada!</p><h2 id="victoryTitle">¡Victoria!</h2>
+  <div id="victoryWinners" class="victory-winners"></div>
+  <h3>Orden de eliminación</h3><p>Del primero al último en perder</p>
+  <ol id="victoryRanking" class="victory-ranking"></ol>
+ </div>
+</dialog>
 <div id="balanceAnnouncement" class="visually-hidden" role="status" aria-live="polite"></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="dialog"><div class="dialog-head"><h2 id="dialogTitle"></h2><button id="closeDialog" aria-label="Cerrar">✕</button></div><div id="dialogBody"></div></dialog>

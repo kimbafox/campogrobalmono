@@ -63,8 +63,8 @@ const begin = (r,now=Date.now()) => {
  log(r,'Turno de '+p.name+'.');
 };
 function room(code,map='classic') {
- assert(Object.hasOwn(boards,map),'Mapa no disponible.');
- return {code,players:[],rules:{...defaults,...mapEconomy(map),map},phase:'lobby',log:[],chat:[],chatSequence:0,offers:[],announcements:[],announcementSequence:0,pot:0,turn:0,sequence:0,random:randomInt};
+ assert(Object.hasOwn(capacities,map),'Mapa no disponible.');
+ return {code,players:[],rules:{...defaults,...mapEconomy(map),map,countries:{Bolivia:false,Perú:false}},phase:'lobby',log:[],chat:[],chatSequence:0,offers:[],announcements:[],announcementSequence:0,eliminations:[],pot:0,turn:0,sequence:0,random:randomInt};
 }
 function add(r,id,data,stats) {
  assert(r.phase==='lobby'&&r.players.length<capacities[r.rules.map],'Sala llena o partida empezada.');
@@ -94,7 +94,7 @@ function leave(r,p,now=Date.now()) {
    if(!p.out){
     for(const asset of r.assets)if(asset.owner===p.id)releaseAsset(asset);
     for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
-    p.cardDecks=[];p.cards=0;p.cash=0;p.out=true;
+    p.cardDecks=[];p.cards=0;p.cash=0;p.out=true;r.eliminations.push({player:p.id,reason:'left'});
    }
    const survivors=alive(r);
    if(survivors.length<=1||(r.rules.teams&&survivors.every(q=>q.team===survivors[0].team))){
@@ -183,7 +183,7 @@ function bankrupt(r,p,creditor) {
  if(recipient) {recipient.cash+=p.cash; recipient.cards+=p.cards;recipient.cardDecks.push(...p.cardDecks);}
  else for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
  p.cardDecks=[];
- p.cash=0; p.cards=0; p.out=true; r.debt=null;
+ p.cash=0; p.cards=0; p.out=true; r.debt=null;r.eliminations.push({player:p.id,reason:'bankrupt'});
  if(p.loan&&p.loan.status!=='paid')p.loan.status='defaulted';
  r.offers=r.offers.filter(o=>o.from!==p.id&&o.to!==p.id);
  log(r,p.name+' se declaró en quiebra.');
@@ -199,7 +199,12 @@ function pay(r,p,amount,to,next='end',pot=false,reason='Pago pendiente') {
  else if(pot&&r.rules.jackpot) r.pot+=amount;
  setPhase(r,next);
 }
-function jail(r,p) {p.pos=r.board.findIndex(t=>t.type==='jail'); p.jail=3;p.movement={direct:true,to:p.pos};r.extra=false; setPhase(r,'end'); log(r,p.name+' fue directamente a la cárcel.');}
+function jail(r,p,retainPath=false) {
+ const movement=retainPath?p.movement:null;
+ p.pos=r.board.findIndex(t=>t.type==='jail');p.jail=3;
+ p.movement={...(movement?{from:movement.from,path:movement.path}:{}),direct:true,to:p.pos};
+ r.extra=false;setPhase(r,'end');log(r,p.name+' fue directamente a la cárcel.');
+}
 function move(r,p,steps) {
  const from=p.pos, destination=((from+steps)%r.board.length+r.board.length)%r.board.length;
  if(steps>0&&from+steps>=r.board.length) {
@@ -274,7 +279,7 @@ function land(r,p,sum) {
   else if(!allied(r,p,player(r,a.owner))) {
    const amount=rent(r,i,sum); if(amount) {const owner=player(r,a.owner);log(r,p.name+' debe '+money(amount)+' de alquiler a '+owner.name+'.');pay(r,p,amount,owner,'end',false,'Alquiler de '+t.name);}
   }
- } else if(t.type==='arrest') jail(r,p);
+ } else if(t.type==='arrest') jail(r,p,true);
  else if(t.type==='rest') {
   p.cash+=150;p.vacation=1;r.extra=false;
   log(r,p.name+' recibió '+money(150)+' en Vacaciones y perderá su próximo turno.');
@@ -423,13 +428,17 @@ function act(r,p,d) {
    return;
   }
   if(action==='rules') {
+   if(d.countries!==undefined){
+    assert(d.countries&&typeof d.countries==='object'&&!Array.isArray(d.countries)&&Object.keys(d.countries).every(key=>['Bolivia','Perú'].includes(key)&&typeof d.countries[key]==='boolean'),'Selección de países inválida.');
+   }
    if(d.map!==undefined){
-    assert(typeof d.map==='string'&&Object.hasOwn(boards,d.map),'Mapa no disponible.');
+    assert(typeof d.map==='string'&&Object.hasOwn(capacities,d.map),'Mapa no disponible.');
     assert(r.players.length<=capacities[d.map],'El mapa seleccionado admite hasta '+capacities[d.map]+' jugadores.');
     if(d.map!==r.rules.map)Object.assign(r.rules,mapEconomy(d.map));
    }
    for(const key of Object.keys(defaults)) if(typeof defaults[key]==='boolean'&&typeof d[key]==='boolean')r.rules[key]=d[key];
    if(d.map!==undefined)r.rules.map=d.map;
+   if(d.countries!==undefined)r.rules.countries={...r.rules.countries,...d.countries};
    if(r.rules.map==='world')Object.assign(r.rules,{even:true,mortgage:true,auction:true});
    if([30,60,90].includes(d.clock))r.rules.clock=d.clock;
    if(Number.isSafeInteger(d.cash)&&d.cash>=100&&d.cash<=10000)r.rules.cash=d.cash;
@@ -439,7 +448,7 @@ function act(r,p,d) {
   assert(action==='start'&&r.players.length>=2,'Se necesitan al menos dos jugadores.');
   assert(!r.rules.teams||new Set(r.players.map(x=>x.team)).size===2,'Debe haber jugadores en ambos equipos.');
   for(const participant of r.players)participant.cash=r.rules.cash;
-  r.board=boards[r.rules.map]; r.assets=r.board.map(()=>({owner:null,level:0,mortgage:false,mortgageLaps:0}));
+  r.board=boards.variant(r.rules.map,r.rules.countries); r.assets=r.board.map(()=>({owner:null,level:0,mortgage:false,mortgageLaps:0}));
   r.decks=Object.fromEntries(Object.entries(cardSets).map(([type,cards])=>[type,shuffle(r,cards)]));begin(r);return;
  }
  assert(r.phase!=='finished'&&!p.out,'La partida o tu participación terminó.');

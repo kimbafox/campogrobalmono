@@ -137,6 +137,96 @@ test('Every world property has a photo reference',()=>{
  const missing=boards.world.filter(tile=>['city','hub','service'].includes(tile.type)&&!articles[tile.name]).map(tile=>tile.name);
  assert.deepEqual(missing,[]);
 });
+test('Country variants preserve prices and groups, and never change Classic',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const articles=vm.runInNewContext(app.slice(app.indexOf('const photoArticles='),app.indexOf('const photoCache='))+'\nphotoArticles');
+ for(const map of ['global','world']){
+  const original=boards[map], board=boards.variant(map,{Bolivia:true,Perú:true});
+  for(let i=0;i<board.length;i++){
+   assert.equal(board[i].price,original[i].price);
+   assert.equal(board[i].group,original[i].group);
+   if(['Bolivia','Perú'].includes(original[i].country)){
+    assert.equal(board[i].country,original[i].country==='Bolivia'?'Venezuela':'Israel');
+    assert.notEqual(board[i].name,original[i].name);
+    assert.ok(articles[board[i].name]);
+   }else assert.deepEqual(board[i],original[i]);
+  }
+ }
+ assert.deepEqual(boards.variant('classic',{Bolivia:true,Perú:true}),boards.classic);
+ assert.equal(boards.global[1].country,'Bolivia');
+});
+test('Lobby country choices are shared, validated and used when starting',async()=>{
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ const [,host]=await call('/api/join',{create:true,map:'global',name:'Ada'});
+ const [,guest]=await call('/api/join',{code:host.code,name:'Leo'});
+ const path='/api/room?code='+host.code;
+ assert.equal((await call(path,{action:'rules',countries:{Bolivia:true,Perú:true}},guest.token))[0],400);
+ assert.equal((await call(path,{action:'rules',countries:{Bolivia:'yes'}},host.token))[0],400);
+ assert.equal((await call(path,{action:'rules',countries:{Bolivia:true,Perú:true}},host.token))[0],200);
+ const [,lobby]=await call(path,undefined,guest.token);
+ assert.equal(lobby.mapPreview[1].country,'Venezuela');
+ assert.equal(lobby.mapPreview[5].country,'Israel');
+ const [,started]=await call(path,{action:'start'},host.token);
+ assert.equal(started.board[1].country,'Venezuela');
+ assert.equal(started.board[5].country,'Israel');
+ assert.equal((await fetch(root+'/banderas/il.svg')).status,200);
+});
+test('Eliminations record bankruptcy and departures once, including team winners',()=>{
+ const r=game.room('RANK');
+ const a=game.add(r,'a',{name:'Ada'},stats());
+ const b=game.add(r,'b',{name:'Leo',team:1},stats());
+ const c=game.add(r,'c',{name:'Sol',team:1},stats());
+ const d=game.add(r,'d',{name:'Luz'},stats());
+ game.act(r,a,{action:'rules',teams:true});game.act(r,a,{action:'start'});
+ r.phase='debt';r.debt={amount:2000};game.act(r,a,{action:'bankrupt'});
+ game.leave(r,a);
+ assert.deepEqual(r.eliminations,[{player:'a',reason:'bankrupt'}]);
+ game.leave(r,d);
+ assert.deepEqual(r.eliminations,[{player:'a',reason:'bankrupt'},{player:'d',reason:'left'}]);
+ assert.equal(r.phase,'finished');assert.deepEqual(r.winners,[b.id,c.id]);
+});
+test('Board positions start at the upper left and visit every square clockwise',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function position('),app.indexOf('function drawBoard()'));
+ const position=vm.runInNewContext(source+'\nposition');
+ for(const side of [10,12,16]){
+  assert.deepEqual(Array.from(position(0,side)),[1,1]);
+  assert.deepEqual([0,1,2,3].map(n=>Array.from(position(n*side,side))),[[1,1],[1,side+1],[side+1,side+1],[side+1,1]]);
+  const cells=Array.from({length:side*4},(_,i)=>Array.from(position(i,side)).join(','));
+  assert.equal(new Set(cells).size,side*4);
+ }
+});
+test('Jail animation walks to the arrest corner, pauses, then transfers directly',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function animatePiece('),app.indexOf("let speechRoom="));
+ const tiles=Array.from({length:40},(_,i)=>({
+  getBoundingClientRect:()=>({left:i*10,top:0,width:10,height:10}),
+  querySelector:()=>({getBoundingClientRect:()=>({left:500,top:0,width:10,height:10})})
+ }));
+ const board={
+  getBoundingClientRect:()=>({left:0,top:0}),
+  querySelectorAll:selector=>selector==='.tile'?tiles:[],
+  append:()=>{}
+ };
+ let captured;
+ const badge=()=>({
+  getBoundingClientRect:()=>({width:10}),setAttribute:()=>{},remove:()=>{},
+  animate:(frames,options)=>{captured={frames,options};return {};}
+ });
+ const animate=vm.runInNewContext(source+'\nanimatePiece',{$:()=>board,badge,movingPieces:new Map()});
+ animate({id:'a',pos:10,movement:{from:27,path:[28,29,30],direct:true,to:10}},27);
+ assert.equal(captured.frames.length,9);
+ assert.equal(captured.frames[6].transform,'translate(300px, 0px)');
+ assert.equal(captured.frames[7].transform,captured.frames[6].transform);
+ assert.equal(captured.frames[8].transform,'translate(500px, 0px)');
+ assert.ok(captured.frames[7].offset>captured.frames[6].offset);
+ assert.equal(captured.options.duration,1590);
+ animate({id:'b',pos:10,movement:{direct:true,to:10}},20);
+ assert.equal(captured.frames.length,2);
+});
 test('Dice animation ignores obsolete frames and limits catch-up after a pause',()=>{
  const bundle=readFileSync(join(__dirname,'..','frontend','dice3d.bundle.js'),'utf8');
  const DiceBox=vm.runInNewContext(bundle+'\nwindow.AvenidaDiceBox',{window:{},console,Date:{now:()=>100000}});
@@ -388,7 +478,7 @@ test('Expired connections are removed after the grace period, including an absen
  room.players[0].seen=Date.now()-game.reconnectGrace-1;
  assert.equal((await call('/api/rooms?code='+solo.code))[0],404);
 });
-test('Leaving an ongoing match transfers control and closes it after another departure',async()=>{
+test('Leaving an ongoing match transfers control and preserves the victory result',async()=>{
  const createRoom=game.room;
  let room,host;
  const call=async(path,data,token)=>{
@@ -409,8 +499,12 @@ test('Leaving an ongoing match transfers control and closes it after another dep
  const [,summary]=await call('/api/rooms?code='+host.code);
  assert.equal(summary.host,'Siguiente');assert.equal(summary.players.length,2);
  assert.equal((await call(path,{action:'leave'},other.token))[0],200);
+ const [status,result]=await call(path,undefined,next.token);
+ assert.equal(status,200);assert.equal(result.phase,'finished');
+ assert.deepEqual(result.winners,[result.me]);
+ assert.deepEqual(result.eliminations.map(entry=>entry.player),[state.players[0].id,state.players[2].id]);
+ assert.equal((await call(path,{action:'leave'},next.token))[0],200);
  assert.equal((await call('/api/rooms?code='+host.code))[0],404);
- assert.equal((await call(path,undefined,next.token))[0],401);
 });
 test('A departure during a game releases assets and preserves turn and auction state',()=>{
  const r=game.room('LEAVE');
@@ -534,12 +628,20 @@ test('Salary, visiting jail, direct jail and optional vacation pot follow corner
   const {r,p}=match();fixedRoll(r);p.pos=27;
   game.act(r,p,{action:'roll'});assert.equal(p.pos,10);assert.equal(p.jail,3);
   assert.equal(p.cash,1500);assert.equal(r.phase,'end');assert.equal(r.extra,false);assert.equal(p.movement.direct,true);
+   assert.deepEqual(p.movement,{from:27,path:[28,29,30],direct:true,to:10});
  }
  for(const enabled of [false,true]){
   const {r,p}=match({jackpot:enabled});fixedRoll(r);p.pos=1;
   game.act(r,p,{action:'roll'});assert.equal(r.pot,enabled?150:0);
   r.phase='roll';p.pos=17;game.act(r,p,{action:'roll'});
   assert.equal(p.cash,enabled?1650:1500);assert.equal(r.pot,0);assert.equal(p.vacation,1);
+ }
+});
+test('Moving to the arrest corner retains the complete path on all boards',()=>{
+ for(const map of ['classic','global','world']){
+  const {r,p}=match({map});const arrest=r.board.findIndex(tile=>tile.type==='arrest');
+  p.pos=arrest-3;fixedRoll(r);game.act(r,p,{action:'roll'});
+  assert.deepEqual(p.movement,{from:arrest-3,path:[arrest-2,arrest-1,arrest],direct:true,to:r.board.findIndex(tile=>tile.type==='jail')});
  }
 });
 test('Vacation awards $150, ends doubles and skips exactly the next turn',()=>{

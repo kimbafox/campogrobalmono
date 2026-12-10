@@ -1,7 +1,7 @@
 const http = require('node:http');
 const {randomBytes,scrypt,timingSafeEqual} = require('node:crypto');
 const {promisify} = require('node:util');
-const {readFileSync} = require('node:fs');
+const {readFileSync,existsSync} = require('node:fs');
 const {join} = require('node:path');
 const game = require('./game');
 const boards = require('./board');
@@ -12,7 +12,9 @@ types['imagenes/logo.png']='image/png';
 for(const name of ['salida','carcel','vacaciones','ir-carcel'])types['imagenes/'+name+'.svg']='image/svg+xml';
 for(const token of game.tokens)types['jugadores/'+token.id+'.png']='image/png';
 const files = Object.fromEntries(Object.keys(types).map(name=>[name,readFileSync(join(__dirname,'..','frontend',name))]));
-for(const code of ['bo','co','cl','ar','pe','mx','py','uy','ec','ve','br','pa','cr','ni','hn','sv','gt','cu','do','ht','jm','ca','us','de','es','fr','it','pt','ru','cn']){
+const musicPath=join(__dirname,'..','frontend','Dime-Por-Qué_lyricsvideo_v_1.ogg');
+if(existsSync(musicPath)){types['musica-partida.ogg']='audio/ogg';files['musica-partida.ogg']=readFileSync(musicPath);}
+for(const code of ['bo','co','cl','ar','pe','il','mx','py','uy','ec','ve','br','pa','cr','ni','hn','sv','gt','cu','do','ht','jm','ca','us','de','es','fr','it','pt','ru','cn']){
  const name='banderas/'+code+'.svg';
  types[name]='image/svg+xml';
  files[name]=readFileSync(join(__dirname,'..','node_modules','flag-icons','flags','4x3',code+'.svg'));
@@ -34,7 +36,7 @@ function revokePlayer(r,id) {
 }
 function closeIfAbandoned(r) {
  const remaining=r.players.filter(p=>!p.departed).length;
- if(remaining===0||(r.hadMultiple&&remaining===1)){
+ if(remaining===0||(r.phase==='lobby'&&r.hadMultiple&&remaining===1)){
   update(r);
   rooms.delete(r.code);
   closedRooms.set(r.code,Date.now()+game.reconnectGrace);
@@ -63,19 +65,19 @@ const timer=setInterval(()=>{
 timer.unref();
 function view(r,p) {
  const {decks,random,password,reconnectPause,revokedTokens,hadMultiple,...publicRoom}=r;
- return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, maxPlayers:game.capacities[r.rules.map], reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards[r.rules.map].map(({name,type,country,group})=>({name,type,country,group})):undefined,
+ return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, maxPlayers:game.capacities[r.rules.map], reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards.variant(r.rules.map,r.rules.countries).map(({name,type,country,group})=>({name,type,country,group})):undefined,
   currency:game.currency, mortgageLimit:game.mortgageLimit, tokenCatalog:game.tokens, players:r.players.map(({blocked,friends,seen,pendingDebt,...q})=>({...q,online:Date.now()-seen<12000,away:Date.now()-seen>=game.reconnectGrace,reconnectUntil:Date.now()-seen>=12000?seen+game.reconnectGrace:undefined,debtPending:!!pendingDebt})),
   chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
   offers:r.offers,
   blocked:p.blocked,friends:p.friends,me:p.id};
 }
 function roomSummary(r) {
- const {map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}=r.rules;
+ const {map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside,countries}=r.rules;
  const players=r.players.filter(p=>!p.departed);
  return {code:r.code,host:players.find(p=>p.id===r.host).name,players:players.map(({name,icon,color})=>({name,icon,color})),
   protected:!!r.password,status:r.phase==='lobby'?'waiting':r.phase==='finished'?'finished':'playing',
   maxPlayers:game.capacities[map],joinable:r.phase==='lobby'&&players.length<game.capacities[map],
-  rules:{map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside}};
+  rules:{map,cash,clock,jailBail,auction,even,mortgage,teams,jackpot,doubleStart,tradeOutside,countries}};
 }
 function reply(res,status,data) {
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -173,7 +175,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const normal=url.pathname==='/'?'index.html':url.pathname.slice(1);
   if(req.method==='GET'&&Object.hasOwn(files,normal)) {
-   res.writeHead(200,{'Content-Type':types[normal]+(types[normal].startsWith('image/')?'':'; charset=utf-8'),'X-Content-Type-Options':'nosniff'});
+   res.writeHead(200,{'Content-Type':types[normal]+(/^(image|audio)\//.test(types[normal])?'':'; charset=utf-8'),'X-Content-Type-Options':'nosniff'});
    return res.end(files[normal]);
   }
   reply(res,404,{error:'Página no encontrada.'});

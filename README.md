@@ -26,6 +26,25 @@ Las banderas proceden de [flag-icons](https://github.com/lipis/flag-icons), de P
 
 Para probar con dos jugadores en la misma computadora, abre una ventana normal y una privada. En la misma red, todos deben usar la dirección IP local de la computadora que ejecuta el servidor, con el puerto 3000. Crea la sala desde esa dirección para que el enlace que copies sea accesible a tus invitados. Para invitar a personas por Internet, despliega el servidor en un alojamiento Node.js con URL pública. El servidor admite la variable de entorno `PORT`.
 
+## Guía rápida: controles y jugabilidad
+
+### Controles
+
+- En el menú, escribe tu nombre y usa «Crear partida» o introduce un código para unirte. En la sala de espera puedes elegir tu ficha y, si la partida es por equipos, tu equipo. El anfitrión inicia la partida y configura sus reglas.
+- Durante tu turno, sigue los botones del panel central: «Tirar dados», «Comprar» o «Subastar» cuando corresponda y, al terminar, «Terminar turno». Si sacas dobles, aparecerá «Tirar de nuevo».
+- Haz clic o toca una casilla del tablero para abrir su tarjeta y consultar precio, alquiler y grupo. En celular también puedes abrir «Ver casillas» para seleccionar una casilla desde una lista.
+- En celulares, gira el dispositivo a horizontal para jugar. Usa «Acciones», «Jugadores», «Chat» y «Prop.» para cambiar de panel. En mapas grandes, «Vista completa» y los botones +/− ajustan el zoom del tablero.
+- Usa «Mis propiedades» para revisar tus títulos y las acciones disponibles, como construir, vender o hipotecar. «Negociar» permite proponer intercambios; las ofertas pendientes aparecen en «Intercambios».
+- «Registro» muestra las jugadas y «Chat global» permite conversar. El botón de sonido activa o silencia la música y los efectos; «Salir» abandona la sala.
+
+### Cómo se juega
+
+1. Cada jugador comienza con el efectivo inicial definido para la partida. En tu turno, tira los dos dados y avanza tu ficha por el tablero.
+2. Resuelve la casilla donde caigas: compra una propiedad libre o participa en su subasta si está habilitada; si pertenece a otro jugador, paga el alquiler. Las cartas, impuestos y casillas especiales también pueden cambiar tu saldo o movimiento.
+3. Reúne todos los terrenos de un mismo grupo para construir casas y, después de cuatro casas, un hotel. Las construcciones aumentan el alquiler que pagarán los demás jugadores.
+4. Administra tu dinero: negocia propiedades y salvoconductos, y vende mejoras o hipoteca propiedades si necesitas cubrir una deuda. Si no puedes resolverla, puedes declararte en quiebra y quedas fuera de la partida.
+5. Gana quien siga en juego cuando los demás hayan quedado en quiebra. Evita quedarte sin efectivo y aprovecha tus propiedades para cobrar alquileres.
+
 ## Partida
 
 - El anfitrión configura entre $100 y $10.000 de efectivo inicial por jugador. Por defecto son $1.500 en Clásico y Continental, y $3.500 en Potencias Mundiales. También decide si se pueden iniciar intercambios fuera del turno.
@@ -37,11 +56,14 @@ Para probar con dos jugadores en la misma computadora, abre una ventana normal y
 - La subasta aparece en una ventana central para todos los jugadores y muestra la propiedad, su bandera cuando tiene país, precio y alquileres, además de la ficha de quien lidera. En celulares horizontales, la tarjeta y los botones de puja aparecen lado a lado. Cada puja aumenta el precio en $1, $50 o $100 y reinicia el reloj de 7 segundos. Al agotarse, gana la última puja; si nadie puja, la propiedad queda libre. El efectivo comprometido se reserva hasta que te superen o termine la subasta.
 - El panel «Mis propiedades» agrupa tus títulos por color. Durante una deuda, «Hipotecar / vender» permite gestionar los títulos directamente y «Negociar» abre los intercambios. Se muestra el saldo que quedaría tras pagar; al reunir el importe se habilita «Pagar deuda».
 - El catálogo de fichas está en la sala de espera e incluye Ángel, Guerrera, Maga y Sonic. Los dados usan animaciones 3D y respetan la preferencia de movimiento reducido. Si la animación falla, se muestran dados simples con el resultado del servidor.
-- Las fichas se desplazan por el tablero al cambiar de casilla; si varias coinciden, se muestran superpuestas. Con movimiento reducido se colocan directamente en su destino.
+- Las fichas se desplazan por el tablero al cambiar de casilla; si varias coinciden, se muestran superpuestas. Al caer en «Ir a la cárcel» completan el recorrido, se detienen brevemente y después viajan a la cárcel. Allí se separan los presos de quienes están de visita. Con movimiento reducido se colocan directamente en su destino.
+- Durante la partida suena a volumen bajo `frontend/Dime-Por-Qué_lyricsvideo_v_1.ogg`; el botón de sonido también silencia los efectos. Si el navegador bloquea la reproducción automática, toca el tablero para activarla. El archivo debe estar en esa ubicación; si falta, se informa en pantalla.
 - Las tarjetas de lugares, aeropuertos y países intentan cargar fotografías libres de Wikimedia Commons al abrirse y muestran su autor y licencia. Para los países se usa una imagen de una ciudad representativa; las empresas ficticias del mapa mundial usan fotografías ilustrativas de infraestructura. Necesitan conexión a Internet.
 
 - El anfitrión puede cambiar de mapa en «Configurar partida» antes de iniciar, siempre que entren todos los jugadores presentes. Clásico tiene 40 casillas y 22 terrenos; Continental, 48 casillas y 28 terrenos; Potencias Mundiales, 64 casillas y 40 terrenos. El mapa no se puede cambiar después de iniciar. Los grupos determinan la construcción y los alquileres. En equipos, cada participante asigna su equipo desde «Elegir ficha y equipo».
-- La sala de espera muestra una vista previa del mapa, los jugadores conectados y las reglas actuales. La contraseña se define al crear la sala y no aparece en el enlace ni en los ajustes públicos.
+- En Continental y Potencias Mundiales, el anfitrión puede reemplazar Bolivia por Venezuela y Perú por Israel en «Configurar partida». Cambian los lugares, banderas y fotografías asociadas, pero se conservan precios y grupos; Clásico no cambia.
+- Inicio está en la esquina superior izquierda y el recorrido continúa por el borde superior hacia la derecha. Al terminar aparece una celebración con las fichas ganadoras y una lista desplazable de eliminaciones, incluidas las salidas; «Ver resultado» permite volver a abrirla.
+- La sala de espera muestra una vista previa del mapa con banderas; selecciona una casilla para ver su nombre y país en el centro. También muestra los jugadores conectados y las reglas actuales. La contraseña se define al crear la sala y no aparece en el enlace ni en los ajustes públicos.
 - Los terrenos de un mismo país comparten color y grupo de juego; ningún grupo de terrenos mezcla países. En el tablero normal hay ocho grupos: Bolivia y Argentina tienen dos terrenos cada uno; Perú, Chile, Colombia, Ecuador, México y Brasil tienen tres. El tablero internacional tiene diez grupos de dos a cuatro localidades de un mismo país. Cada tarjeta muestra la bandera del país. Los aeropuertos y las empresas forman grupos separados. La franja exterior identifica al propietario. En celulares gira la pantalla horizontalmente: junto al tablero, los botones «Acciones», «Jugadores», «Chat» y «Prop.» cambian el panel visible. «Ver casillas» permite abrir sus tarjetas con botones más grandes.
 - En Clásico y Continental el alquiler de una empresa es cuatro veces la tirada si su titular posee una empresa, o diez veces si posee dos o más. Continental incluye electricidad, gas y agua.
 - Potencias Mundiales tiene doce grupos de tres o cuatro localidades, cuatro aeropuertos de $350 y cuatro empresas de $250. Los aeropuertos cobran $50, $100, $200 o $400 según cuántos posea el titular; las empresas cobran 4, 8, 12 o 16 veces la tirada. La fianza inicial es $100 y el impuesto patrimonial es $200. En este mapa siempre están habilitadas las subastas, hipotecas y construcción uniforme.
@@ -60,7 +82,7 @@ Para probar con dos jugadores en la misma computadora, abre una ventana normal y
 - Tras 12 segundos sin comunicación se indica que el jugador está reconectando y se pausa su reloj de turno. Tiene tres minutos desde su última conexión para regresar; después abandona la sala. Las subastas siguen su reloj normal.
 - La contraseña de sala se almacena como hash y limita los intentos fallidos; no sustituye una cuenta de usuario ni cifra la conexión. Para jugar por Internet, publica el servidor detrás de HTTPS y comparte el enlace y la contraseña de forma segura.
 - La lista pública muestra salas activas, sus códigos, anfitriones, fichas, participantes y ajustes, incluso cuando están protegidas; nunca muestra la contraseña. Las partidas empezadas o salas llenas se pueden consultar, pero no admiten nuevas entradas.
-- Al salir, o tras tres minutos sin reconectarse, el jugador abandona la sala. Si sale el anfitrión, el siguiente participante toma su lugar. Una sala se elimina cuando queda vacía o, si ya tuvo varios jugadores, cuando solo queda uno; una sala recién creada puede esperar con su anfitrión. Durante una partida, las propiedades de quien abandona vuelven al banco.
+- Al salir, o tras tres minutos sin reconectarse, el jugador abandona la sala. Si sale el anfitrión, el siguiente participante toma su lugar. Una sala se elimina cuando queda vacía o, en espera, si ya tuvo varios jugadores y solo queda uno; una sala recién creada puede esperar con su anfitrión. Tras iniciar, el último participante puede consultar el resultado hasta salir. Durante una partida, las propiedades de quien abandona vuelven al banco.
 
 Ejecuta `npm test` para comprobar la comunicación entre dos clientes y las reglas cubiertas por las pruebas.
 

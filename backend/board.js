@@ -121,8 +121,30 @@ function countryGroups(board) {
   return {...tile};
  });
 }
+const alternatives = {
+ Bolivia: {
+  Tiwanaku:['Coro','Su centro histórico conserva arquitectura colonial.'],
+  Sucre:['Caracas','La capital venezolana se encuentra en un valle al pie del Ávila.'],
+  'La Paz':['Mérida de Venezuela','Ciudad andina cercana a la Sierra Nevada de Mérida.'],
+  'El Alto':['Maiquetía','Aeropuerto internacional que sirve a Caracas.']
+ },
+ Perú: {
+  Cusco:['Jerusalén','Ciudad histórica situada en las montañas de Judea.'],
+  Arequipa:['Haifa','Ciudad portuaria situada junto al monte Carmelo.'],
+  Lima:['Tel Aviv','Ciudad situada en la costa mediterránea.']
+ }
+};
+function variant(map,choices={}) {
+ return module.exports[map].map(tile=>{
+  const replacement=map!=='classic'&&choices[tile.country]&&alternatives[tile.country]?.[tile.name];
+  if(!replacement)return {...tile};
+  const country=tile.country==='Bolivia'?'Venezuela':'Israel';
+  return {...tile,name:replacement[0],country,history:replacement[1],era:'Lugares del mundo'};
+ });
+}
 module.exports = {
  classic:countryGroups(classic),
  global:countryGroups(global),
  world:countryGroups(world)
 };
+Object.defineProperty(module.exports,'variant',{value:variant});
