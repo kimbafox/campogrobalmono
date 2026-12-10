@@ -877,6 +877,15 @@ function renderAuction(){
  const leader=$('auctionLeader');
  if(auction.leader){const p=person(auction.leader);leader.replaceChildren(badge(p),el('span','Lidera · '+p.name));}
  else leader.textContent='Todavía no hay pujas';
+ const history=$('auctionHistory');
+ history.replaceChildren();
+ for(const bid of [...auction.history].reverse()){
+  const player=person(bid.player), item=el('li');
+  item.append(badge(player),el('span',player.name,'auction-history-name'),el('strong',money(bid.amount,true)));
+  item.setAttribute('aria-label',player.name+' pujó '+money(bid.amount,true)+' (aumento de '+money(bid.increment,true)+')');
+  history.append(item);
+ }
+ if(!auction.history.length)history.append(el('li','Aún no hay pujas.','auction-history-empty'));
  const notice=$('auctionNotice');
  if(me().out)notice.textContent='Puedes observar, pero ya no participas en la partida.';
  else notice.replaceChildren(el('span','Cada puja reinicia el reloj a 7 segundos.','full-label'),el('span','Cada puja reinicia el reloj a 7 s.','short-label'));
@@ -1000,14 +1009,9 @@ function moves() {
   if(state.phase==='roll'){add(p.jail?'Tirar para sacar dobles':'Tirar dados','roll',{},'primary');if(p.jail){c.append(el('p',p.jail+' intentos restantes','muted'));add('Pagar '+money(state.rules.jailBail,true),'bail');if(p.cards)add('Usar salvoconducto','card');}}
   if(state.phase==='buy'){
    const t=state.board[p.pos];
-   if(t.country){
-    const location=el('p',t.country,'eyebrow');
-    if(t.era)location.append(el('span',' · '+t.era,'full-label'));
-    c.append(location);
-   }
-   c.append(el('strong',money(t.price),'positive'),button('Ver tarjeta',()=>property(p.pos)));
-   add('Comprar','buy',{},'primary').disabled=p.cash<t.price;
-   add(state.rules.auction?'Subastar':'Pasar','auction');
+   c.append(button('Ver tarjeta',()=>property(p.pos),'view-property-action'));
+   add('Comprar · '+money(t.price,true),'buy',{},'buy-action').disabled=p.cash<t.price;
+   add(state.rules.auction?'Iniciar subasta':'Pasar','auction',{},'auction-action');
   }
   if(state.phase==='end')add(state.extra?'Tirar de nuevo':'Terminar turno',state.extra?'reroll':'end',{},'primary');
   if(state.phase==='robbery'){
@@ -1063,7 +1067,7 @@ async function drawDice3d(values,key){
     color_spotlight:0xffffff,
     color_ambient:0xffffff,
     color_ground:0xaaaaaa,
-    baseScale:Math.min(tray.clientWidth,tray.clientHeight)*.4,
+    baseScale:Math.min(tray.clientWidth,tray.clientHeight)*.6,
     light_intensity:8,
     sounds:false,
     shadows:true

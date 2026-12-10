@@ -1079,6 +1079,7 @@ test('Auction restarts seven seconds on each bid and awards the last bidder',()=
  const {r,p,q}=match();
  p.pos=6;r.phase='buy';
  const start=Date.now();game.act(r,p,{action:'auction'});
+ assert.deepEqual(r.auction.history,[]);
  assert.ok(r.auction.until>=start+7000&&r.auction.until<=Date.now()+7000);
  r.auction.until=Date.now()+1000;
  const before=Date.now();game.act(r,p,{action:'bid',amount:10});
@@ -1087,9 +1088,14 @@ test('Auction restarts seven seconds on each bid and awards the last bidder',()=
  const second=Date.now();game.act(r,q,{action:'bid',amount:50});
  assert.ok(r.auction.until>=second+7000&&r.auction.until<=Date.now()+7000);
  assert.equal(r.auction.bid,60);
+ assert.deepEqual(r.auction.history,[{player:p.id,amount:10,increment:10},{player:q.id,amount:60,increment:50}]);
+ assert.throws(()=>game.act(r,p,{action:'bid',amount:1}),/Puja inválida/);
+ assert.deepEqual(r.auction.history,[{player:p.id,amount:10,increment:10},{player:q.id,amount:60,increment:50}]);
+ game.act(r,p,{action:'bid',amount:10});
+ assert.deepEqual(r.auction.history,[{player:q.id,amount:60,increment:50},{player:p.id,amount:70,increment:10}]);
  game.tick(r,r.auction.until-1);assert.equal(r.phase,'auction');
  game.tick(r,r.auction.until);
- assert.equal(r.assets[6].owner,q.id);assert.equal(q.cash,1440);assert.equal(p.cash,1500);
+ assert.equal(r.assets[6].owner,p.id);assert.equal(p.cash,1430);assert.equal(q.cash,1500);
 });
 test('Expired auctions reject bids and unsold property remains available',()=>{
  const {r,p}=match();

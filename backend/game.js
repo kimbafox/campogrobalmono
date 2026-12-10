@@ -307,7 +307,7 @@ function roll(r,p) {
 }
 function auction(r,i) {
  if(!r.rules.auction){setPhase(r,'end');return;}
- r.auction={i,bid:0,leader:null,until:Date.now()+7000}; setPhase(r,'auction');
+ r.auction={i,bid:0,leader:null,history:[],until:Date.now()+7000}; setPhase(r,'auction');
  log(r,'Subasta de '+r.board[i].name+'.');
 }
 function tick(r,now=Date.now()) {
@@ -459,7 +459,7 @@ function act(r,p,d) {
  if(action==='bid') {
   const a=r.auction;
   assert(r.phase==='auction'&&Date.now()<a.until&&[10,50,100].includes(d.amount)&&d.amount<=p.cash-a.bid,'Puja inválida, subasta cerrada o saldo insuficiente.');
-  a.bid+=d.amount;a.leader=p.id;a.until=Date.now()+7000;return;
+  a.bid+=d.amount;a.leader=p.id;a.history.push({player:p.id,amount:a.bid,increment:d.amount});a.history=a.history.slice(-2);a.until=Date.now()+7000;return;
  }
  if(action==='debtOffer') {
   const debt=r.debt,creditor=debt&&player(r,debt.to);

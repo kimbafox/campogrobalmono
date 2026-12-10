@@ -45,19 +45,20 @@
 </section>
 </main>
 <aside id="auctionPanel" class="panel" role="dialog" aria-labelledby="auctionTitle" hidden>
- <h2 id="auctionTitle">Subasta</h2>
+ <div class="auction-heading"><p>¡HAZ TU OFERTA!</p><h2 id="auctionTitle">Subasta en vivo</h2></div>
  <section id="auctionCard" class="auction-card" aria-label="Detalles de la propiedad">
   <div id="auctionProperty"></div>
   <div id="auctionDetails"></div>
  </section>
  <p id="auctionBid"></p>
  <p id="auctionLeader"></p>
+ <section class="auction-history" aria-label="Últimas pujas"><h3>Últimas pujas</h3><ol id="auctionHistory"></ol></section>
  <div class="auction-clock"><progress id="auctionProgress" max="7"></progress><strong id="auctionTime"></strong></div>
  <p id="auctionNotice" class="muted"></p>
  <div id="auctionButtons" class="actions">
-  <button type="button" data-increment="10">+$10</button>
-  <button type="button" data-increment="50">+$50</button>
-  <button type="button" data-increment="100">+$100</button>
+  <button type="button" data-increment="10" aria-label="Pujar 10 dólares más">+$10</button>
+  <button type="button" data-increment="50" aria-label="Pujar 50 dólares más">+$50</button>
+  <button type="button" data-increment="100" aria-label="Pujar 100 dólares más">+$100</button>
  </div>
 </aside>
 <div id="tradeAlert" role="status" hidden></div>
