@@ -61,7 +61,8 @@ const photoArticles={
  'Empresa de telecomunicaciones':'File:Telecommunications towers of Bukit Nyabau, Bintulu.jpg'
 };
 const photoCache=new Map();
-let state, session, feed='history', busy=false, polling=false, sound=true, audio, toastTimer;
+let state, session, feed='history', busy=false, polling=false, sound=true, audio, toastTimer, lastPlayerName='', serverClockOffset=0;
+const serverNow=()=>Date.now()+serverClockOffset;
 const music=new Audio('/musica-partida.wav');
 music.loop=true;music.volume=.035;music.preload='none';
 let musicPending=false,musicBlocked=false,musicAwaitingGesture=false;
@@ -95,15 +96,17 @@ function propertyIdentity(tile){
 const cityBaseRent=tile=>tile.baseRent||Math.max(4,Math.floor(tile.price/12));
 function badge(p) {const b=el('span',undefined,'token');b.style.setProperty('--token',p.color);b.title=p.name;b.append(tokenImage(p.icon,'Ficha de '+p.name));return b;}
 function alertText(text) {
- const surface=$('dialog').open?$('dialog'):document.body;
+ const surface=!$('auctionPanel').hidden?$('auctionPanel'):$('dialog').open?$('dialog'):document.body;
  surface.append($('toast'));
  $('toast').hidden=false;$('toast').textContent=text;clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>$('toast').hidden=true,4200);
 }
 async function request(path,sessionToken,data) {
+ const started=Date.now();
  const res=await fetch(path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(sessionToken?{Authorization:sessionToken}:{})},body:data?JSON.stringify(data):undefined});
  const json=await res.json();
  if(!res.ok){const err=new Error(json.error);err.status=res.status;throw err;}
+ if(Number.isFinite(json.serverTime)){serverClockOffset=json.serverTime-(started+Date.now())/2;delete json.serverTime;}
  return json;
 }
 function resetSession() {
@@ -130,24 +133,47 @@ async function joinRoom(data,submit) {
  try {
   session=await request('/api/join',null,{...data,identity:localStorage.getItem('avenidaIdentity')});
   localStorage.setItem('avenidaIdentity',session.identity);sessionStorage.setItem('avenida',JSON.stringify(session));
-  $('joinForm').elements.name.value=data.name;
+  lastPlayerName=data.name;
   $('dialog').close();
   history.replaceState(null,'','?sala='+session.code);
  } catch(err){alertText(err.message);} finally {busy=false;submit.disabled=false;}
  if(session)void poll();
 }
 function createRoomDialog(){
- const form=el('form',undefined,'stack'), password=el('input');
+ const form=el('form',undefined,'stack'), name=el('input'), password=el('input');
  const map=select(maps,'classic');
+ name.name='name';name.required=true;name.maxLength=24;name.autocomplete='nickname';name.placeholder='Escribe tu nombre';name.value=lastPlayerName;
  password.type='password';password.minLength=4;password.maxLength=64;password.autocomplete='new-password';
  password.placeholder='Opcional · 4 a 64 caracteres';
  const submit=el('button','Crear sala','primary');submit.type='submit';
- form.append(el('p','Elige el mapa y, si quieres, protege la sala con una contraseña.'),field('Mapa',map),field('Contraseña opcional',password),submit);
- form.onsubmit=e=>{e.preventDefault();void joinRoom({create:true,map:map.value,name:$('joinForm').elements.name.value,password:password.value},submit);};
- open('Crear partida',form);password.focus();
+ form.append(el('p','Elige el mapa y, si quieres, protege la sala con una contraseña.'),field('Tu nombre',name),field('Mapa',map),field('Contraseña opcional',password),submit);
+ form.onsubmit=e=>{e.preventDefault();void joinRoom({create:true,map:map.value,name:name.value,password:password.value},submit);};
+ open('Crear partida',form);name.focus();
 }
 const roomStatus={waiting:'En espera',playing:'En partida',finished:'Terminada'};
-let listingRooms=false, roomListSignature='', roomDetailsRequest=0;
+let listingRooms=false, roomListSignature='', roomDetailsRequest=0, roomPage=0, availableRooms=[];
+function renderRoomList(){
+ const pageSize=innerWidth<=760||innerHeight<=600?1:3;
+ const pageCount=Math.max(1,Math.ceil(availableRooms.length/pageSize));
+ roomPage=Math.min(roomPage,pageCount-1);
+ const list=$('roomList'),pager=$('roomPagination');
+ pager.hidden=pageCount===1;
+ $('previousRooms').disabled=roomPage===0;$('nextRooms').disabled=roomPage===pageCount-1;
+ $('roomPage').textContent=(roomPage+1)+' / '+pageCount;
+ if(!availableRooms.length){list.replaceChildren(el('p','No hay salas activas. Crea una para empezar.','muted'));return;}
+ list.replaceChildren(...availableRooms.slice(roomPage*pageSize,(roomPage+1)*pageSize).map(room=>{
+  const card=button('',()=>openRoomDetails(room.code),'room-card');
+  const info=el('span',undefined,'room-card-info');
+  info.append(el('strong','Sala de '+room.host),el('small',room.code+' · '+roomStatus[room.status]+(room.protected?' · Con contraseña':'')));
+  const players=el('span',undefined,'room-card-players'), tokens=el('span',undefined,'room-card-tokens');
+  for(const p of room.players)tokens.append(badge(p));
+  players.append(tokens,el('strong',room.players.length+' / '+room.maxPlayers));
+  card.append(info,players);return card;
+ }));
+}
+$('previousRooms').onclick=()=>{roomPage--;renderRoomList();};
+$('nextRooms').onclick=()=>{roomPage++;renderRoomList();};
+window.addEventListener('resize',()=>{if(roomListSignature)renderRoomList();});
 async function refreshRoomList(){
  if(session||listingRooms)return;
  listingRooms=true;
@@ -157,19 +183,9 @@ async function refreshRoomList(){
   const signature=JSON.stringify(rooms);
   if(signature===roomListSignature)return;
   roomListSignature=signature;
-  const list=$('roomList');
-  if(!rooms.length){list.replaceChildren(el('p','No hay salas activas. Crea una para empezar.','muted'));return;}
-  list.replaceChildren(...rooms.map(room=>{
-   const card=button('',()=>openRoomDetails(room.code),'room-card');
-   const info=el('span',undefined,'room-card-info');
-   info.append(el('strong','Sala de '+room.host),el('small',room.code+' · '+roomStatus[room.status]+(room.protected?' · Con contraseña':'')));
-   const players=el('span',undefined,'room-card-players'), tokens=el('span',undefined,'room-card-tokens');
-   for(const p of room.players)tokens.append(badge(p));
-   players.append(tokens,el('strong',room.players.length+' / '+room.maxPlayers));
-   card.append(info,players);return card;
-  }));
+  availableRooms=rooms;renderRoomList();
  } catch(err){
-  if(!session){roomListSignature='';$('roomList').replaceChildren(el('p','No se pudieron cargar las salas: '+err.message,'room-list-error'));}
+  if(!session){roomListSignature='';$('roomPagination').hidden=true;$('roomList').replaceChildren(el('p','No se pudieron cargar las salas: '+err.message,'room-list-error'));}
  } finally {listingRooms=false;}
 }
 $('refreshRooms').onclick=()=>void refreshRoomList();
@@ -194,7 +210,7 @@ async function openRoomDetails(code){
  content.append(info,el('strong','Fichas en uso'),players,options);
  if(room.joinable){
   const form=el('form',undefined,'stack'), name=el('input');
-  name.name='name';name.required=true;name.maxLength=24;name.autocomplete='nickname';name.value=$('joinForm').elements.name.value;
+  name.name='name';name.required=true;name.maxLength=24;name.autocomplete='nickname';name.value=lastPlayerName;
   form.append(field('Tu nombre',name));
   let password;
   if(room.protected){password=el('input');password.type='password';password.required=true;password.maxLength=64;password.autocomplete='current-password';form.append(field('Contraseña de la sala',password));}
@@ -232,10 +248,12 @@ const person=id=>state.players.find(p=>p.id===id);
 const money=(n,compact=false)=>compact?state.currency.symbol+n.toLocaleString('es'):n.toLocaleString('es')+' '+state.currency.name;
 function open(title,...children) {
  delete $('dialog').dataset.specialKey;
+ $('dialog').classList.remove('property-dialog');
  $('dialogTitle').textContent=title;$('dialogBody').replaceChildren(...children);if(!$('dialog').open)$('dialog').showModal();
+ placeAuctionPanel();
 }
 $('closeDialog').onclick=()=>$('dialog').close();
-$('dialog').addEventListener('close',()=>syncSpecialDialog());
+$('dialog').addEventListener('close',()=>{placeAuctionPanel();syncSpecialDialog();});
 $('exit').onclick=async()=>{
  if(busy||!session)return;
  busy=true;
@@ -635,7 +653,7 @@ function positionSpeech(){
 function renderSpeech(){
  if(speechRoom!==state.code){resetSpeech();speechRoom=state.code;lastChatSequence=state.chatSequence;return;}
  for(const message of state.chat){
-  if(message.seq<=lastChatSequence||message.team!==null||Date.now()-message.at>=speechDuration)continue;
+  if(message.seq<=lastChatSequence||message.team!==null||serverNow()-message.at>=speechDuration)continue;
   const p=person(message.id);
   if(!p||p.out)continue;
   const previous=speechBubbles.get(p.id);
@@ -684,20 +702,18 @@ function propertyControls(i,onSuccess){
  }
  return controls;
 }
-function property(i) {
- const t=state.board[i], a=state.assets[i], owner=person(a.owner), content=el('div',undefined,'stack');
- if(photoArticles[t.name]){
-  content.append(propertyPhoto(t.name));
-  if(t.type==='service')content.append(el('small','Imagen ilustrativa de infraestructura.','muted'));
- }
- if(t.country)content.append(el('p',[t.country,t.era].filter(Boolean).join(' · '),'eyebrow'));
+function property(i,selected='Resumen') {
+ const t=state.board[i], a=state.assets[i], owner=person(a.owner), content=el('div',undefined,'property-content'), pages=[];
+ const page=label=>{const node=el('section',undefined,'property-page');pages.push({label,node});return node;};
+ const summary=page('Resumen');
+ if(t.country)summary.append(el('p',[t.country,t.era].filter(Boolean).join(' · '),'eyebrow'));
  if(t.type==='city'){
   const groupLabel=el('p','Grupo de '+t.country+' · Franja hacia el centro','property-group');
-  groupLabel.style.setProperty('--band',groupColor(t));content.append(groupLabel);
+  groupLabel.style.setProperty('--band',groupColor(t));summary.append(groupLabel);
  }
- if(t.history)content.append(el('p',t.history));
+ if(t.history)page('Historia').append(el('p',t.history));
  if(t.price) {
-  content.append(el('p',(owner?'Titular · '+owner.name:'Disponible')+' · Precio '+money(t.price)));
+  summary.append(el('p',(owner?'Titular · '+owner.name:'Disponible')+' · Precio '+money(t.price)));
   const group=state.board.flatMap((title,j)=>title.group===t.group?[{title,asset:state.assets[j]}]:[]);
   const levels=group.map(item=>item.asset.level), p=me(), debt=state.phase==='debt';
   const cost=t.buildingCost||Math.ceil(t.price/2), held=group.every(item=>item.asset.owner===p.id);
@@ -707,7 +723,7 @@ function property(i) {
    const rents=el('dl',undefined,'rents');
    for(const [j,l] of ['Sin mejoras','Grupo completo','1 casa','2 casas','3 casas','4 casas','Hotel'].entries())
     rents.append(el('dt',l),el('dd',money(base*[1,2,5,15,35,60,90][j])));
-   content.append(rents);
+   page('Alquileres').append(rents);
    const section=el('section',undefined,'building-panel');
    section.style.setProperty('--band',groupColor(t));
    section.append(el('strong','Casas y hoteles'),el('p','Tu grupo de '+t.country+': '+group.filter(item=>item.asset.owner===p.id).length+' de '+group.length+' terrenos.'));
@@ -716,7 +732,9 @@ function property(i) {
     const holder=person(item.asset.owner);
     list.append(el('li',item.title.name+' · '+(holder?(holder.id===p.id?'Tuyo':holder.name):'Sin dueño')+(item.asset.mortgage?' · Hipotecado':'')));
    }
-   section.append(list,el('p','Mejoras: '+(a.level===5?'hotel':a.level+' de 4 casas · Próxima mejora: '+money(cost))));
+   section.append(list);page('Grupo').append(section);
+   const management=page('Mejoras');
+   management.append(el('p','Mejoras: '+(a.level===5?'hotel':a.level+' de 4 casas · Próxima mejora: '+money(cost))));
    if(owner?.id===p.id){
     let reason='';
     if(state.phase==='finished'||p.out)reason='La partida o tu participación terminó.';
@@ -729,21 +747,38 @@ function property(i) {
     else if(p.cash<cost)reason='No tienes suficiente efectivo para esta mejora.';
     else if(state.rules.even&&a.level!==Math.min(...levels))reason='Construye primero en los terrenos del grupo con menos mejoras.';
     else reason=a.level===4?'Puedes comprar un hotel.':'Puedes comprar una casa.';
-    section.append(el('p',reason,'building-status'));
+    management.append(el('p',reason,'building-status'));
    }
-   content.append(section);
-  } else content.append(el('p',t.type==='hub'?'Alquiler por aeropuertos del titular · '+(state.rules.map==='world'?[50,100,200,400]:[25,50,100,200]).map(amount=>money(amount)).join(' / ')+'.':state.rules.map==='world'?'Alquiler · 4, 8, 12 o 16 veces la tirada según la cantidad de empresas.':'Alquiler · 4 veces la tirada con una empresa, o 10 veces si el titular posee dos o más.'));
+  } else page('Alquileres').append(el('p',t.type==='hub'?'Alquiler por aeropuertos del titular · '+(state.rules.map==='world'?[50,100,200,400]:[25,50,100,200]).map(amount=>money(amount)).join(' / ')+'.':state.rules.map==='world'?'Alquiler · 4, 8, 12 o 16 veces la tirada según la cantidad de empresas.':'Alquiler · 4 veces la tirada con una empresa, o 10 veces si el titular posee dos o más.'));
   const loan=t.mortgageValue||Math.floor(t.price/2);
-  if(state.rules.mortgage)content.append(el('p',a.mortgage?'🔒 Hipotecada · rescate '+money(Math.ceil(loan*1.1))+' · '+(state.mortgageLimit-a.mortgageLaps)+' vueltas restantes':'Préstamo hipotecario · '+money(loan)+' · plazo de '+state.mortgageLimit+' vueltas','muted'));
-  if(owner?.id===state.me&&state.players[state.turn].id===state.me&&!['auction','finished'].includes(state.phase)) {
-   content.append(propertyControls(i,()=>property(i)));
+  const canManage=owner?.id===state.me&&state.players[state.turn].id===state.me&&!['auction','finished'].includes(state.phase);
+  const management=t.type==='city'?pages.find(item=>item.label==='Mejoras').node:state.rules.mortgage||canManage?page('Gestión'):null;
+  if(state.rules.mortgage)management.append(el('p',a.mortgage?'🔒 Hipotecada · rescate '+money(Math.ceil(loan*1.1))+' · '+(state.mortgageLimit-a.mortgageLaps)+' vueltas restantes':'Préstamo hipotecario · '+money(loan)+' · plazo de '+state.mortgageLimit+' vueltas','muted'));
+  if(canManage) {
+   management.append(propertyControls(i,()=>property(i,t.type==='city'?'Mejoras':'Gestión')));
   }
  } else {
   const salary=state.rules.map==='world'?400:200;
   const descriptions={start:'Cobra '+money(salary)+' al pasar o caer en Salida.'+(state.rules.doubleStart?' Al caer exactamente cobras '+money(salary*2)+'.':''),jail:'Si llegas normalmente, estás de visita. Si te envían preso, tienes tres intentos para sacar dobles; también puedes pagar '+money(state.rules.jailBail)+' o usar un salvoconducto. Mientras estés preso no cobras alquileres.',rest:'Recoge el bote acumulado de '+money(state.pot,true)+' y pierde tu siguiente turno.',arrest:'Ve directamente a la cárcel y termina tu turno sin cobrar por Salida.',news:'Roba una carta de Suerte y cumple su efecto.',fund:'Roba una carta de Arca comunal y cumple su efecto. Los pagos de sus cartas se acumulan en el bote de Vacaciones.',tax:'Paga '+money(t.amount)+' de impuesto.',robbery:'Puedes intentar robar $200 o $500: un dado par tiene éxito; uno impar te envía a la cárcel. Si intentaste $500, además pagas una multa de $200.',loan:'Puedes pedir $100, $500 o $1000 sin intereses y devolverlo durante las próximas tres vueltas.'};
-  content.append(el('p',descriptions[t.type]));
+  summary.append(el('p',descriptions[t.type]));
  }
- open(t.name,content);
+ if(photoArticles[t.name]){
+  const photo=page('Foto');photo.append(propertyPhoto(t.name));
+  if(t.type==='service')photo.append(el('small','Imagen ilustrativa de infraestructura.','muted'));
+ }
+ if(pages.length>1){
+  const nav=el('nav',undefined,'property-navigation'),previous=button('← Anterior',()=>show(index-1)),next=button('Siguiente →',()=>show(index+1));
+  const label=el('span');label.setAttribute('aria-live','polite');nav.setAttribute('aria-label','Secciones de la propiedad');
+  nav.append(previous,label,next);content.append(nav);
+  let index=Math.max(0,pages.findIndex(item=>item.label===selected));
+  function show(n){
+   index=n;label.textContent=pages[index].label+' · '+(index+1)+' / '+pages.length;
+   previous.disabled=index===0;next.disabled=index===pages.length-1;
+   body.replaceChildren(pages[index].node);
+  }
+  const body=el('div',undefined,'property-page-body');content.append(body);show(index);
+ }else content.append(pages[0].node);
+ open(t.name,content);$('dialog').classList.add('property-dialog');
 }
 function photoText(value){
  return new DOMParser().parseFromString(value||'','text/html').body.textContent.replace(/\s+/g,' ').trim();
@@ -801,13 +836,13 @@ function updateClock(){
  const auction=state.phase==='auction';
  const activePlayer=state.players[state.turn];
  if(!auction&&!activePlayer.online&&!activePlayer.away){
-  const remaining=Math.max(0,Math.ceil((activePlayer.reconnectUntil-Date.now())/1000));
+  const remaining=Math.max(0,Math.ceil((activePlayer.reconnectUntil-serverNow())/1000));
   time.textContent=(compactScreen.matches?'Reconexión':'Esperando reconexión')+' · '+remaining+' s';
   progress.value=0;return;
  }
  if(state.phase==='debt'){time.textContent='Reloj pausado · resuelve la deuda';progress.value=Math.max(0,Math.ceil((state.baseEnd-state.debt.pausedAt)/1000));return;}
- const seconds=Math.max(0,Math.ceil(((auction?state.auction.until:state.deadline)-Date.now())/1000));
- const base=Math.max(0,Math.ceil((state.baseEnd-Date.now())/1000));
+ const seconds=Math.max(0,Math.ceil(((auction?state.auction.until:state.deadline)-serverNow())/1000));
+ const base=Math.max(0,Math.ceil((state.baseEnd-serverNow())/1000));
  time.textContent=auction?seconds+(compactScreen.matches?' s para puja':' s para pujar'):base+' s base · '+(seconds-base)+(compactScreen.matches?' s reserva':' s de reserva');
  progress.value=auction?seconds:base;
  if(auction){
@@ -817,9 +852,13 @@ function updateClock(){
  }
 }
 for(const control of $('auctionButtons').children)control.onclick=()=>action('bid',{amount:Number(control.dataset.increment)});
+function placeAuctionPanel(){
+ const panel=$('auctionPanel'), container=$('dialog').open?$('dialog'):document.body;
+ if(panel.parentNode!==container)container.append(panel);
+}
 function renderAuction(){
  const panel=$('auctionPanel'), auction=state?.phase==='auction'?state.auction:null;
- panel.hidden=!auction;
+ panel.hidden=!auction;placeAuctionPanel();
  if(!auction)return;
  const tile=state.board[auction.i], details=$('auctionDetails');
  $('auctionProperty').replaceChildren(propertyIdentity(tile));
@@ -1375,7 +1414,7 @@ function renderAnnouncements(){
   currentAnnouncement=null;
  }
  for(const event of state.announcements){
-  if(event.id>lastAnnouncement&&Date.now()-event.at<4000)announcementQueue.push(event);
+  if(event.id>lastAnnouncement&&serverNow()-event.at<4000)announcementQueue.push(event);
   lastAnnouncement=Math.max(lastAnnouncement,event.id);
  }
  showAnnouncement();

@@ -63,7 +63,7 @@ const timer=setInterval(()=>{
 timer.unref();
 function view(r,p) {
  const {decks,random,password,reconnectPause,revokedTokens,hadMultiple,...publicRoom}=r;
- return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, maxPlayers:game.capacities[r.rules.map], reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards.variant(r.rules.map,r.rules.countries).map(({name,type,country,group})=>({name,type,country,group})):undefined,
+ return {...publicRoom, serverTime:Date.now(), assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, maxPlayers:game.capacities[r.rules.map], reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards.variant(r.rules.map,r.rules.countries).map(({name,type,country,group})=>({name,type,country,group})):undefined,
   currency:game.currency, mortgageLimit:game.mortgageLimit, tokenCatalog:game.tokens, players:r.players.map(({blocked,friends,seen,pendingDebt,...q})=>({...q,online:Date.now()-seen<12000,away:Date.now()-seen>=game.reconnectGrace,reconnectUntil:Date.now()-seen>=12000?seen+game.reconnectGrace:undefined,debtPending:!!pendingDebt})),
   chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
   offers:r.offers,

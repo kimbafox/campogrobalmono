@@ -200,7 +200,7 @@ test('Bankruptcy announcement finishes before victory and does not replay',()=>{
  const state={code:'TEST',phase:'finished',announcements:[{id:1,at:Date.now(),player:'a',bankruptcy:true}]};
  const player={id:'a',name:'Ada',icon:'gato'},sounds=[];
  let timer;
- const context=vm.createContext({state,$:id=>nodes[id],el:()=>node(),person:()=>player,tokenImage:()=>node(),
+ const context=vm.createContext({state,$:id=>nodes[id],el:()=>node(),person:()=>player,tokenImage:()=>node(),serverNow:()=>Date.now(),
   setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{},playEffect:name=>sounds.push(name)});
  vm.runInContext(source+'\nshowVictory=()=>{globalThis.victories=(globalThis.victories||0)+1;};renderAnnouncements();maybeShowVictory();',context);
  assert.equal(nodes.bankruptcy.open,true);
@@ -262,7 +262,7 @@ test('Property icons use flags for cities and planes for airports with a country
 });
 test('Portfolio property shortcuts respect rules and perform building, sale and mortgage actions',async()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
- const source=app.slice(app.indexOf('function propertyControls('),app.indexOf('function property(i)'));
+ const source=app.slice(app.indexOf('function propertyControls('),app.indexOf('function property(i,'));
  const {r,p,q}=match({even:true});
  r.me=p.id;
  const city=r.board.findIndex(tile=>tile.type==='city');
@@ -307,6 +307,53 @@ test('Portfolio property shortcuts respect rules and perform building, sale and 
  r.turn=r.players.indexOf(q);
  assert.equal(find('Vender hotel').disabled,true);
  assert.match(find('Vender hotel')['aria-label'],/turno/);
+});
+test('Property sections retain information and return to management after an action',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function property(i,'),app.indexOf('function photoText('));
+ const {r,p}=match();r.me=p.id;
+ const city=r.board.findIndex(tile=>tile.type==='city');r.assets[city].owner=p.id;
+ const el=(tag,text,cls)=>({tag,textContent:text,cls,children:[],style:{setProperty(){}},
+  append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},
+  setAttribute(name,value){this[name]=value;}});
+ const button=(text,onclick)=>({textContent:text,onclick});
+ const dialog={classList:{add(){}}};let content,actionDone;
+ const property=vm.runInNewContext(source+'\nproperty',{state:r,person:id=>r.players.find(player=>player.id===id),
+  me:()=>p,el,button,groupColor:()=>'red',money:n=>'$'+n,cityBaseRent:t=>Math.max(4,Math.floor(t.price/12)),
+  propertyControls:(i,done)=>{actionDone=done;return el('div','Controles');},
+  photoArticles:{[r.board[city].name]:'photo'},propertyPhoto:()=>el('figure','Foto'),
+  open:(title,node)=>{content=node;},$:()=>dialog});
+ property(city);
+ const nav=content.children[0], body=content.children[1], labels=[];
+ while(true){labels.push(nav.children[1].textContent.split(' · ')[0]);if(nav.children[2].disabled)break;nav.children[2].onclick();}
+ assert.deepEqual(labels,['Resumen','Historia','Alquileres','Grupo','Mejoras','Foto']);
+ assert.equal(body.children[0].children[0].textContent,'Foto');
+ actionDone();assert.match(content.children[0].children[1].textContent,/^Mejoras/);
+ assert.ok(content.children[1].children[0].children.some(node=>node.textContent==='Controles'));
+});
+test('Room pagination adapts to screen size and clamps the current page',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function renderRoomList()'),app.indexOf("$('previousRooms').onclick"));
+ const nodes=Object.fromEntries(['roomList','roomPagination','previousRooms','nextRooms','roomPage'].map(id=>[id,{replaceChildren(...children){this.children=children;}}]));
+ const el=(tag,text)=>({text,children:[],append(...children){this.children.push(...children);}});
+ const context={innerWidth:1000,innerHeight:800,roomPage:0,
+  availableRooms:Array.from({length:4},(_,i)=>({code:String(i),host:'Host '+i,status:'waiting',players:[],maxPlayers:6})),
+  roomStatus:{waiting:'En espera'},$:id=>nodes[id],el,button:()=>el('button'),badge:()=>el('span')};
+ const render=vm.runInNewContext(source+'\nrenderRoomList',context);
+ render();assert.equal(nodes.roomList.children.length,3);assert.equal(nodes.roomPage.textContent,'1 / 2');
+ context.innerWidth=320;context.roomPage=3;render();
+ assert.equal(nodes.roomList.children.length,1);assert.equal(nodes.roomPage.textContent,'4 / 4');
+ context.innerWidth=1000;render();
+ assert.equal(context.roomPage,1);assert.equal(nodes.roomPage.textContent,'2 / 2');assert.equal(nodes.nextRooms.disabled,true);
+});
+test('Auction panel remains interactive when property dialogs open and close',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function placeAuctionPanel()'),app.indexOf('function renderAuction()'));
+ const panel={parentNode:null},dialog={open:false,append(node){node.parentNode=this;}},body={append(node){node.parentNode=this;}};
+ const place=vm.runInNewContext(source+'\nplaceAuctionPanel',{$:id=>id==='dialog'?dialog:panel,document:{body}});
+ place();assert.equal(panel.parentNode,body);
+ dialog.open=true;place();assert.equal(panel.parentNode,dialog);
+ dialog.open=false;place();assert.equal(panel.parentNode,body);
 });
 test('Property owner watermark follows transfers and disappears when released',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
@@ -1004,6 +1051,7 @@ test('Offers revalidate ownership and exchange cash, titles and release cards',(
 test('Auction bids reserve funds while other players can still trade',()=>{
  const {r,p,q}=match();
  p.pos=6;r.phase='buy';game.act(r,p,{action:'auction'});
+ assert.throws(()=>game.act(r,q,{action:'bid',amount:1}),/Puja inválida/);
  game.act(r,q,{action:'bid',amount:100});
  assert.throws(()=>game.act(r,q,{action:'bid',amount:25}),/Puja inválida/);
  assert.throws(()=>game.act(r,q,{action:'offer',target:p.id,give:{cash:1401}}),/insuficientes/);
@@ -1011,27 +1059,43 @@ test('Auction bids reserve funds while other players can still trade',()=>{
  game.act(r,p,{action:'accept',id:r.offers[0].id});
  game.tick(r,r.auction.until);assert.equal(q.cash,1200);assert.equal(r.assets[6].owner,q.id);
 });
+test('Auction countdown and bid controls use server time despite a wrong device clock',async()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const requestSource=app.slice(app.indexOf('async function request('),app.indexOf('function resetSession()'));
+ const clockSource=app.slice(app.indexOf('function updateClock()'),app.indexOf("\nfor(const control of $('auctionButtons')"));
+ const controls=[10,50,100].map(increment=>({dataset:{increment:String(increment)},disabled:false}));
+ const nodes={clockProgress:{},clockText:{},auctionProgress:{},auctionTime:{},auctionButtons:{children:controls}};
+ const state={board:[],phase:'auction',turn:0,players:[{online:true}],auction:{until:107000,bid:100},baseEnd:107000};
+ const fakeDate={now:()=>3700000};
+ const context=vm.createContext({Date:fakeDate,fetch:async()=>({ok:true,json:async()=>({serverTime:100000})}),
+  state,$:id=>nodes[id],me:()=>({cash:180,out:false}),compactScreen:{matches:false}});
+ vm.runInContext('let serverClockOffset=0;const serverNow=()=>Date.now()+serverClockOffset;\n'+requestSource+'\n'+clockSource,context);
+ await vm.runInContext("request('/api/room',null)",context);
+ vm.runInContext('updateClock()',context);
+ assert.equal(nodes.auctionTime.textContent,'7 s');
+ assert.deepEqual(controls.map(control=>control.disabled),[false,false,true]);
+});
 test('Auction restarts seven seconds on each bid and awards the last bidder',()=>{
  const {r,p,q}=match();
  p.pos=6;r.phase='buy';
  const start=Date.now();game.act(r,p,{action:'auction'});
  assert.ok(r.auction.until>=start+7000&&r.auction.until<=Date.now()+7000);
  r.auction.until=Date.now()+1000;
- const before=Date.now();game.act(r,p,{action:'bid',amount:1});
+ const before=Date.now();game.act(r,p,{action:'bid',amount:10});
  assert.ok(r.auction.until>=before+7000&&r.auction.until<=Date.now()+7000);
  r.auction.until=Date.now()+1000;
  const second=Date.now();game.act(r,q,{action:'bid',amount:50});
  assert.ok(r.auction.until>=second+7000&&r.auction.until<=Date.now()+7000);
- assert.equal(r.auction.bid,51);
+ assert.equal(r.auction.bid,60);
  game.tick(r,r.auction.until-1);assert.equal(r.phase,'auction');
  game.tick(r,r.auction.until);
- assert.equal(r.assets[6].owner,q.id);assert.equal(q.cash,1449);assert.equal(p.cash,1500);
+ assert.equal(r.assets[6].owner,q.id);assert.equal(q.cash,1440);assert.equal(p.cash,1500);
 });
 test('Expired auctions reject bids and unsold property remains available',()=>{
  const {r,p}=match();
  p.pos=6;r.phase='buy';game.act(r,p,{action:'auction'});
  r.auction.until=Date.now();
- assert.throws(()=>game.act(r,p,{action:'bid',amount:1}),/subasta cerrada/);
+ assert.throws(()=>game.act(r,p,{action:'bid',amount:10}),/subasta cerrada/);
  game.tick(r,r.auction.until);
  assert.equal(r.assets[6].owner,null);assert.equal(r.phase,'end');
  assert.match(r.log.at(-1),/terminó sin pujas/);

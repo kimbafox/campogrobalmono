@@ -13,14 +13,13 @@
   <div class="hero-copy"><span class="home-kicker">EL MUNDO ES TU TABLERO</span><p>Compra lugares históricos, negocia con tus amigos y construye tu fortuna.</p><div class="hero-features"><span>2–12 jugadores</span><span>3 mapas</span><span>Multijugador</span></div></div>
  </div>
  <form id="joinForm" class="panel registration">
-  <div class="registration-heading"><span class="home-kicker">EMPIEZA A JUGAR</span><h2>Tu próxima partida</h2><p>Elige un nombre y reúne a tus amigos.</p></div>
-  <label>Tu nombre<input name="name" maxlength="24" required autocomplete="nickname" placeholder="Escribe tu nombre"></label>
+  <div class="registration-heading"><span class="home-kicker">EMPIEZA A JUGAR</span><h2>Tu próxima partida</h2><p>Crea una sala o únete a tus amigos.</p></div>
   <button type="submit" value="create" class="primary">Crear partida <span aria-hidden="true">→</span></button>
   <div class="home-divider"><span>o únete con un código</span></div>
   <label>Código de sala<input name="code" maxlength="6" placeholder="Código de sala" aria-label="Código de sala"></label>
   <button type="submit" value="join">Unirme a una sala</button>
  </form>
- <section class="panel rooms-panel"><div class="rooms-heading"><div><p class="home-kicker">ENCUENTRA UNA PARTIDA</p><h2>Salas activas</h2><p class="rooms-description">Explora las salas y consulta sus detalles antes de entrar.</p></div><button id="refreshRooms" type="button">↻ Actualizar</button></div><div id="roomList" aria-live="polite"><p class="muted">Cargando salas…</p></div></section>
+ <section class="panel rooms-panel"><div class="rooms-heading"><div><p class="home-kicker">ENCUENTRA UNA PARTIDA</p><h2>Salas activas</h2><p class="rooms-description">Explora las salas y consulta sus detalles antes de entrar.</p></div><button id="refreshRooms" type="button">↻ Actualizar</button></div><div id="roomList" aria-live="polite"><p class="muted">Cargando salas…</p></div><nav id="roomPagination" class="room-pagination" aria-label="Páginas de salas" hidden><button id="previousRooms" type="button">Anterior</button><span id="roomPage" aria-live="polite"></span><button id="nextRooms" type="button">Siguiente</button></nav></section>
 </section>
 <div id="connectionStatus" role="status" hidden></div>
 <section id="lobby" class="lobby" hidden>
@@ -56,7 +55,7 @@
  <div class="auction-clock"><progress id="auctionProgress" max="7"></progress><strong id="auctionTime"></strong></div>
  <p id="auctionNotice" class="muted"></p>
  <div id="auctionButtons" class="actions">
-  <button type="button" data-increment="1">+$1</button>
+  <button type="button" data-increment="10">+$10</button>
   <button type="button" data-increment="50">+$50</button>
   <button type="button" data-increment="100">+$100</button>
  </div>

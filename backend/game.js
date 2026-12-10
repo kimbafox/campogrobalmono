@@ -458,7 +458,7 @@ function act(r,p,d) {
  }
  if(action==='bid') {
   const a=r.auction;
-  assert(r.phase==='auction'&&Date.now()<a.until&&[1,50,100].includes(d.amount)&&d.amount<=p.cash-a.bid,'Puja inválida, subasta cerrada o saldo insuficiente.');
+  assert(r.phase==='auction'&&Date.now()<a.until&&[10,50,100].includes(d.amount)&&d.amount<=p.cash-a.bid,'Puja inválida, subasta cerrada o saldo insuficiente.');
   a.bid+=d.amount;a.leader=p.id;a.until=Date.now()+7000;return;
  }
  if(action==='debtOffer') {
