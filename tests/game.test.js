@@ -199,9 +199,60 @@ test('Board positions start at the upper left and visit every square clockwise',
   assert.equal(new Set(cells).size,side*4);
  }
 });
+test('Board pieces keep their image nodes across updates and moves',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function syncPieces('),app.indexOf('function drawBoard()'));
+ const movingPieces=new Map();
+ let created=0;
+ const badge=()=>{
+  created++;
+  return {dataset:{},classList:{toggle:()=>{}},remove(){if(this.parent){const i=this.parent.children.indexOf(this);this.parent.children.splice(i,1);this.parent=null;}}};
+ };
+ const container=()=>({
+  children:[],style:{setProperty:()=>{}},
+  get lastElementChild(){return this.children.at(-1);},
+  insertBefore(piece,reference){
+   piece.remove();const index=reference?this.children.indexOf(reference):this.children.length;
+   this.children.splice(index,0,piece);piece.parent=this;
+  }
+ });
+ const sync=vm.runInNewContext(source+'\nsyncPieces',{badge,movingPieces});
+ const a=container(),b=container(),player={id:'a'};
+ sync(a,[player],new Map());
+ const piece=a.children[0],existing=new Map([['a',piece]]);
+ sync(a,[player],existing);assert.equal(a.children[0],piece);assert.equal(created,1);
+ sync(b,[player],existing);sync(a,[],existing);
+ assert.equal(b.children[0],piece);assert.equal(a.children.length,0);assert.equal(created,1);
+});
+test('Turn indicator points inward from the nearest board edge',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function turnIndicatorPlacement('),app.indexOf('let turnFrame='));
+ const place=vm.runInNewContext(source+'\nturnIndicatorPlacement');
+ for(const [x,y,arrow] of [[40,2,'▼'],[98,40,'◀'],[40,98,'▲'],[2,40,'▶'],[0,0,'▼']])
+  assert.equal(place(x,y,100,100).arrow,arrow);
+ assert.equal(place(40,2,100,100).y,-16);
+ assert.equal(place(98,40,100,100).x,116);
+ assert.equal(place(40,98,100,100).y,116);
+ assert.equal(place(2,40,100,100).x,-16);
+});
+test('Victory fanfare plays only when sound is enabled',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function playEffect('),app.indexOf("$('sound').onclick="));
+ const events=[];
+ class AudioContext {
+  constructor(){this.currentTime=0;this.state='running';this.destination={};}
+  createOscillator(){const tone={frequency:{},connect:()=>({connect:()=>{}}),start:time=>events.push({frequency:tone.frequency.value,time}),stop:()=>{}};return tone;}
+  createGain(){return {gain:{setValueAtTime:()=>{},exponentialRampToValueAtTime:()=>{}}};}
+ }
+ const context=vm.createContext({window:{AudioContext},AudioContext,events,alertText:()=>{}});
+ vm.runInContext('let sound=true,audio;\n'+source+'\nplayEffect("victory");sound=false;playEffect("victory");',context);
+ assert.equal(events.length,7);
+ assert.ok(events[6].time>events[0].time);
+ assert.ok(events[6].frequency>events[0].frequency);
+});
 test('Jail animation walks to the arrest corner, pauses, then transfers directly',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
- const source=app.slice(app.indexOf('function animatePiece('),app.indexOf("let speechRoom="));
+ const source=app.slice(app.indexOf('function animatePiece('),app.indexOf('function turnIndicatorPlacement('));
  const tiles=Array.from({length:40},(_,i)=>({
   getBoundingClientRect:()=>({left:i*10,top:0,width:10,height:10}),
   querySelector:()=>({getBoundingClientRect:()=>({left:500,top:0,width:10,height:10})})
