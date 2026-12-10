@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const labels={tradeOutside:'Intercambios fuera del turno',auction:'Subastas',even:'Construcción uniforme',mortgage:'Hipotecas',teams:'Modo equipos',jackpot:'Bote de impuestos y multas en Vacaciones',doubleStart:'Cobro doble al caer exactamente en Salida'};
+const labels={tradeOutside:'Intercambios fuera del turno',auction:'Subastas',even:'Construcción uniforme',mortgage:'Hipotecas',teams:'Modo equipos',jackpot:'Añadir impuestos y multas de Suerte al bote',doubleStart:'Cobro doble al caer exactamente en Salida'};
 const countryColors={Bolivia:'#b4e9c2',Colombia:'#ffe39a',Chile:'#ffbdb4',Argentina:'#b4dfff',Perú:'#dcc4ff',México:'#ffc4dc',
  Paraguay:'#e5b3e8',Uruguay:'#a7e7e5',Ecuador:'#ffe18a',Venezuela:'#f4bca1',Brasil:'#96d8a0',
  Panamá:'#a9caf4','Costa Rica':'#f3c3a9',Nicaragua:'#b8d7f0',Honduras:'#a3e4db','El Salvador':'#a9c7ec',
@@ -81,10 +81,13 @@ function el(tag,content,cls) {
 function button(text,fn,cls) {const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;}
 function tokenImage(icon,alt){const image=el('img');image.src='/jugadores/'+icon+'.png';image.alt=alt;return image;}
 function flagImage(country,cls,alt){const image=el('img',undefined,cls);image.src='/banderas/'+countryFlags[country]+'.svg';image.alt=alt;return image;}
+function tileIdentityIcon(tile,flagClass,iconClass,flagAlt=''){
+ if(tile.country&&tile.type!=='hub')return flagImage(tile.country,flagClass,flagAlt);
+ const icon=el('span',tileSymbol(tile)||'',iconClass);icon.setAttribute('aria-hidden','true');return icon;
+}
 function propertyIdentity(tile){
  const identity=el('span',undefined,'property-identity');
- if(tile.country)identity.append(flagImage(tile.country,'property-flag','Bandera de '+tile.country));
- else {const icon=el('span',tileSymbol(tile),'property-icon');icon.setAttribute('aria-hidden','true');identity.append(icon);}
+ identity.append(tileIdentityIcon(tile,'property-flag','property-icon','Bandera de '+tile.country));
  const text=el('span',undefined,'property-identity-text');
  text.append(el('strong',tile.name),el('small',tile.country||'Empresa de servicios'));
  identity.append(text);return identity;
@@ -356,16 +359,15 @@ function renderLobby(){
   previewSelection=i;
   const tile=state.mapPreview[i];
   center.replaceChildren(el('strong',tile.name),el('span',tile.country||'Casilla especial'));
-  if(tile.country)center.prepend(flagImage(tile.country,'lobby-center-flag','Bandera de '+tile.country));
+  if(tile.country||tile.type==='hub')center.prepend(tileIdentityIcon(tile,'lobby-center-flag','lobby-center-symbol','Bandera de '+tile.country));
  };
  showPreview(previewSelection);
  preview.replaceChildren(center,...state.mapPreview.map((tile,i)=>{
   const cell=button('',()=>showPreview(i),'lobby-tile lobby-tile-'+tile.type);
   const [row,column]=position(i,side);cell.style.gridArea=row+' / '+column;
-  if(tile.country&&countryColor(tile))cell.style.setProperty('--preview-color',countryColor(tile));
+  if(tile.type==='city'&&countryColor(tile))cell.style.setProperty('--preview-color',countryColor(tile));
   if(tile.group!==undefined)cell.style.setProperty('--preview-band',groupColor(tile));
-  if(tile.country)cell.append(flagImage(tile.country,'lobby-flag',''));
-  else cell.append(el('span',tileSymbol(tile)||'','lobby-symbol'));
+  cell.append(tileIdentityIcon(tile,'lobby-flag','lobby-symbol'));
   cell.title=[tile.name,tile.country].filter(Boolean).join(' · ');cell.setAttribute('aria-label',cell.title);
   return cell;
  }));
@@ -456,6 +458,13 @@ function syncPieces(pieces,occupants,existing){
  });
  while(pieces.children.length>occupants.length)pieces.lastElementChild.remove();
 }
+function syncOwnerMark(mark,owner){
+ if(!mark)return;
+ mark.hidden=!owner;
+ if(owner&&mark.dataset.icon!==owner.icon){
+  mark.src='/jugadores/'+owner.icon+'.png';mark.dataset.icon=owner.icon;
+ }
+}
 function drawBoard() {
  const board=$('board'), n=state.board.length/4;
  if(boardCode!==state.code||board.querySelectorAll('.tile').length!==state.board.length) {
@@ -467,25 +476,29 @@ function drawBoard() {
   state.board.forEach((t,i)=>{
    const b=button('',()=>property(i),'tile tile-'+t.type+(i%n===0?' corner':''));
    const mobileButton=button('',()=>property(i),'mobile-space');
-   if(t.country)mobileButton.append(flagImage(t.country,'property-flag',''));
-   else {const icon=el('span',tileSymbol(t)||'','property-icon');icon.setAttribute('aria-hidden','true');mobileButton.append(icon);}
+   mobileButton.append(tileIdentityIcon(t,'property-flag','property-icon'));
    mobileButton.append(el('span',(i+1)+'. '+t.name+(t.country?' · '+t.country:''),'mobile-space-name'),el('span',undefined,'mobile-improvements'));
    mobileSpaces.append(mobileButton);
    const [row,column]=position(i,n);b.style.gridArea=row+' / '+column;
    b.dataset.side=i%n===0?'corner':i<n?'top':i<n*2?'right':i<n*3?'bottom':'left';
    if(t.price)b.style.setProperty('--band',groupColor(t));
-   if(countryColor(t)){b.dataset.country=t.country;b.style.setProperty('--country-color',countryColor(t));}
+   if(t.type==='city'&&countryColor(t)){b.dataset.country=t.country;b.style.setProperty('--country-color',countryColor(t));}
    b.title=[t.name,t.country,t.era].filter(Boolean).join(' · ');
    b.setAttribute('aria-label',[t.name,t.country,t.price?money(t.price,true):t.amount?money(t.amount,true):''].filter(Boolean).join(' · '));
    const name=el('strong',t.name), price=el('small',t.price?money(t.price,true):t.amount?money(t.amount,true):'');
+   const ownerMark=t.price?el('img',undefined,'owner-watermark'):null;
+   if(ownerMark){ownerMark.alt='';ownerMark.hidden=true;ownerMark.setAttribute('aria-hidden','true');}
    if(t.type==='city'){
     const face=el('span',undefined,'city-face'),flag=flagImage(t.country,'city-flag','');
     name.className='city-name'+(t.name.length>12?' long':'');price.className='city-price';
-    face.append(flag,name,price);b.append(face);
+    if(ownerMark)face.append(ownerMark);
+    face.append(name,price);b.append(face,flag);
    }else{
+    if(ownerMark)b.append(ownerMark);
     const icon=cornerImages[t.type]?el('img',undefined,'corner-art'):el('span',tileSymbol(t)||'','tile-icon');
     if(cornerImages[t.type]){icon.src='/imagenes/'+cornerImages[t.type]+'.svg';icon.alt='';}else icon.setAttribute('aria-hidden','true');
     b.append(icon,name);
+    if(t.type==='rest')b.append(el('span',undefined,'vacation-pot'));
     if(t.country&&t.country!==t.name)b.append(el('small',t.country,'tile-country'));
     if(t.type==='robbery')price.textContent='$200 / $500';
     if(t.type==='loan')price.textContent='$100 / $500 / $1000 · 3 vueltas';
@@ -508,6 +521,7 @@ function drawBoard() {
  board.querySelectorAll('.tile').forEach((b,i)=>{
   const a=state.assets[i], owner=person(a.owner);
   b.dataset.owner=a.owner||'';b.style.setProperty('--owner',owner?.color||'transparent');b.classList.toggle('mortgaged',a.mortgage);
+  syncOwnerMark(b.querySelector('.owner-watermark'),owner);
   const players=state.players.filter(p=>p.pos===i&&!p.out);
   b.classList.toggle('has-players',players.length>0);
   const groups=state.board[i].type==='jail'
@@ -521,9 +535,10 @@ function drawBoard() {
   marks.textContent=indicator;marks.hidden=!indicator;
   mobileMarks.textContent=status?(a.level&&a.level!==5?'🏠 '+status:indicator+' '+status):'';
   mobileMarks.hidden=!status;mobileMarks.setAttribute('aria-hidden','true');
-  const tile=state.board[i],specialInfo=tile.type==='robbery'?'$200 / $500':tile.type==='loan'?'$100 / $500 / $1000 · 3 vueltas':'';
+  const tile=state.board[i],specialInfo=tile.type==='robbery'?'$200 / $500':tile.type==='loan'?'$100 / $500 / $1000 · 3 vueltas':tile.type==='rest'?'Bote: '+money(state.pot,true):'';
+  if(tile.type==='rest')b.querySelector('.vacation-pot').textContent=money(state.pot,true);
   const jailInfo=tile.type==='jail'?['Presos: '+(players.filter(p=>p.jail).map(p=>p.name).join(', ')||'ninguno'),'Visitas: '+(players.filter(p=>!p.jail).map(p=>p.name).join(', ')||'ninguna')].join(' · '):'';
-  const label=[tile.name,tile.country,tile.price?money(tile.price,true):tile.amount?money(tile.amount,true):specialInfo,status,jailInfo].filter(Boolean).join(' · ');
+  const label=[tile.name,tile.country,tile.price?money(tile.price,true):tile.amount?money(tile.amount,true):specialInfo,owner?'Titular: '+owner.name:'',status,jailInfo].filter(Boolean).join(' · ');
   b.title=[label,state.board[i].era].filter(Boolean).join(' · ');b.setAttribute('aria-label',label);
   mobileButton.setAttribute('aria-label',(i+1)+'. '+label);
  });
@@ -701,7 +716,7 @@ function property(i) {
   }
  } else {
   const salary=state.rules.map==='world'?400:200;
-  const descriptions={start:'Cobra '+money(salary)+' al pasar o caer en Salida.'+(state.rules.doubleStart?' Al caer exactamente cobras '+money(salary*2)+'.':''),jail:'Si llegas normalmente, estás de visita. Si te envían preso, tienes tres intentos para sacar dobles; también puedes pagar '+money(state.rules.jailBail)+' o usar un salvoconducto. Mientras estés preso no cobras alquileres.',rest:'Recibe '+money(150)+' y pierde tu siguiente turno.'+(state.rules.jackpot?' También recoges el bote de impuestos y multas.':''),arrest:'Ve directamente a la cárcel y termina tu turno sin cobrar por Salida.',news:'Roba una carta de Suerte y cumple su efecto.',fund:'Roba una carta de Arca comunal y cumple su efecto.',tax:'Paga '+money(t.amount)+' de impuesto.',robbery:'Puedes intentar robar $200 o $500: un dado par tiene éxito; uno impar te envía a la cárcel. Si intentaste $500, además pagas una multa de $200.',loan:'Puedes pedir $100, $500 o $1000 sin intereses y devolverlo durante las próximas tres vueltas.'};
+  const descriptions={start:'Cobra '+money(salary)+' al pasar o caer en Salida.'+(state.rules.doubleStart?' Al caer exactamente cobras '+money(salary*2)+'.':''),jail:'Si llegas normalmente, estás de visita. Si te envían preso, tienes tres intentos para sacar dobles; también puedes pagar '+money(state.rules.jailBail)+' o usar un salvoconducto. Mientras estés preso no cobras alquileres.',rest:'Recoge el bote acumulado de '+money(state.pot,true)+' y pierde tu siguiente turno.',arrest:'Ve directamente a la cárcel y termina tu turno sin cobrar por Salida.',news:'Roba una carta de Suerte y cumple su efecto.',fund:'Roba una carta de Arca comunal y cumple su efecto. Los pagos de sus cartas se acumulan en el bote de Vacaciones.',tax:'Paga '+money(t.amount)+' de impuesto.',robbery:'Puedes intentar robar $200 o $500: un dado par tiene éxito; uno impar te envía a la cárcel. Si intentaste $500, además pagas una multa de $200.',loan:'Puedes pedir $100, $500 o $1000 sin intereses y devolverlo durante las próximas tres vueltas.'};
   content.append(el('p',descriptions[t.type]));
  }
  open(t.name,content);
@@ -908,7 +923,7 @@ function moves() {
  c.replaceChildren(turn,el('h2',captions[state.phase]));
  if(p.loan&&['active','due'].includes(p.loan.status)&&p.loan.remainingLaps<=1)c.append(el('p',p.loan.status==='due'?'Préstamo vencido · '+money(p.loan.balance,true):'Préstamo: queda una vuelta · '+money(p.loan.balance,true),'debt-balance'));
  if(state.lastRobbery?.player===p.id)c.append(el('p','Dado especial: '+state.lastRobbery.die+' · '+(state.lastRobbery.success?'robo exitoso':'robo fallido'),'eyebrow'));
- if(state.rules.jackpot)c.append(el('p','Bote · '+money(state.pot,true),'muted'));
+ c.append(el('p','Bote · '+money(state.pot,true),'muted'));
  if(state.phase!=='finished'&&state.phase!=='paused'){
   const clock=el('progress');clock.id='clockProgress';clock.max=state.phase==='auction'?7:state.rules.clock;
   const time=el('small');time.id='clockText';c.append(clock,time);updateClock();
@@ -1047,8 +1062,7 @@ function offerArrow(offer){
   if(amounts.length)item.append(el('small',amounts.join(' · ')));
   for(const i of bundle.ids.slice(0,2)){
    const tile=state.board[i], property=el('span',undefined,'offer-preview-property');
-   if(tile.country)property.append(flagImage(tile.country,'property-flag',''));
-   else property.append(el('span',symbols[tile.type]||'','property-icon'));
+   property.append(tileIdentityIcon(tile,'property-flag','property-icon'));
    property.append(el('span',tile.name));item.append(property);
   }
   if(bundle.ids.length>2)item.append(el('small','+'+(bundle.ids.length-2)+' propiedades'));
@@ -1239,8 +1253,7 @@ function renderPortfolio(){
   if(a.owner!==state.me)return;
   const t=state.board[i], set=groups.get(t.group)||[];
   const entry=button('',()=>property(i),'portfolio-title');
-  if(t.country)entry.append(flagImage(t.country,'portfolio-flag','Bandera de '+t.country));
-  else {const icon=el('span',tileSymbol(t),'portfolio-icon');icon.setAttribute('aria-hidden','true');entry.append(icon);}
+  entry.append(tileIdentityIcon(t,'portfolio-flag','portfolio-icon','Bandera de '+t.country));
   const text=el('span',undefined,'portfolio-info');
   const rent=a.currentRent===0?money(0,true):t.type==='service'?a.currentRent+' × tirada':money(a.currentRent,true);
   text.append(el('strong',t.name),el('small','Alquiler: '+rent+(a.mortgage?' · Hipotecada: '+(state.mortgageLimit-a.mortgageLaps)+' vueltas':me().jail?' · En cárcel':'')));

@@ -196,7 +196,7 @@ function pay(r,p,amount,to,next='end',pot=false,reason='Pago pendiente') {
  if(p.cash<amount) {r.debt={id:++r.sequence,amount,to:to?.id,pot,next,reason,pausedAt:Date.now()}; setPhase(r,'debt'); return;}
  p.cash-=amount;
  if(to) {to.cash+=amount;log(r,p.name+' pagó '+money(amount)+' a '+to.name+'.');}
- else if(pot&&r.rules.jackpot) r.pot+=amount;
+ else if(pot) r.pot+=amount;
  setPhase(r,next);
 }
 function jail(r,p,retainPath=false) {
@@ -259,10 +259,10 @@ function draw(r,p,type,sum) {
  announce(r,{player:p.id,card:{deck:r.lastCard.deck,text:card.text}});
  log(r,p.name+' · '+(type==='news'?'Suerte':'Arca comunal')+': '+card.text);
  if(card.effect==='receive')p.cash+=card.amount;
- else if(card.effect==='fine'||card.effect==='pay')pay(r,p,card.amount,null,'end',card.effect==='fine','Carta: '+card.text);
+ else if(card.effect==='fine'||card.effect==='pay')pay(r,p,card.amount,null,'end',type==='fund'||(card.effect==='fine'&&r.rules.jackpot),'Carta: '+card.text);
  else if(card.effect==='repairs'){
   const amount=r.assets.reduce((total,a)=>total+(a.owner===p.id?(a.level===5?card.hotel:a.level*card.house):0),0);
-  log(r,'Total de mantenimiento: '+money(amount)+'.');pay(r,p,amount,null,'end',false,'Mantenimiento de edificios');
+  log(r,'Total de mantenimiento: '+money(amount)+'.');pay(r,p,amount,null,'end',type==='fund','Mantenimiento de edificios');
  }else if(card.effect==='jail')jail(r,p);
  else if(['start','city','back'].includes(card.effect)){
   let steps;
@@ -281,11 +281,10 @@ function land(r,p,sum) {
   }
  } else if(t.type==='arrest') jail(r,p,true);
  else if(t.type==='rest') {
-  p.cash+=150;p.vacation=1;r.extra=false;
-  log(r,p.name+' recibió '+money(150)+' en Vacaciones y perderá su próximo turno.');
-  if(r.rules.jackpot&&r.pot){log(r,p.name+' ganó el bote de '+money(r.pot)+'.');p.cash+=r.pot;r.pot=0;}
+  const amount=r.pot;p.cash+=amount;r.pot=0;p.vacation=1;r.extra=false;
+  log(r,p.name+' recibió '+money(amount)+' del bote en Vacaciones y perderá su próximo turno.');
  }
- else if(t.type==='tax') {log(r,'Impuesto a '+p.name+' por '+money(t.amount)+'.');pay(r,p,t.amount,null,'end',true,t.name);}
+ else if(t.type==='tax') {log(r,'Impuesto a '+p.name+' por '+money(t.amount)+'.');pay(r,p,t.amount,null,'end',r.rules.jackpot,t.name);}
  else if(t.type==='news'||t.type==='fund')draw(r,p,t.type,sum);
  else if(t.type==='robbery'||t.type==='loan')setPhase(r,t.type);
 }

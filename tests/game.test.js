@@ -224,6 +224,26 @@ test('Board pieces keep their image nodes across updates and moves',()=>{
  sync(b,[player],existing);sync(a,[],existing);
  assert.equal(b.children[0],piece);assert.equal(a.children.length,0);assert.equal(created,1);
 });
+test('Property icons use flags for cities and planes for airports with a country',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function tokenImage('),app.indexOf('function propertyIdentity('));
+ const el=(tag,content,cls)=>({tag,content,cls,setAttribute(name,value){this[name]=value;}});
+ const icon=vm.runInNewContext(source+'\ntileIdentityIcon',{el,countryFlags:{Bolivia:'bo'},tileSymbol:t=>t.type==='hub'?'✈':'ϟ'});
+ const city=icon({type:'city',country:'Bolivia'},'flag','icon');
+ assert.equal(city.src,'/banderas/bo.svg');assert.equal(city.cls,'flag');
+ const airport=icon({type:'hub',country:'Bolivia'},'flag','icon');
+ assert.equal(airport.tag,'span');assert.equal(airport.content,'✈');assert.equal(airport.cls,'icon');
+});
+test('Property owner watermark follows transfers and disappears when released',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function syncOwnerMark('),app.indexOf('function drawBoard()'));
+ const sync=vm.runInNewContext(source+'\nsyncOwnerMark');
+ const mark={dataset:{}};
+ sync(mark,{icon:'gato'});assert.equal(mark.hidden,false);assert.equal(mark.src,'/jugadores/gato.png');
+ sync(mark,{icon:'perro'});assert.equal(mark.src,'/jugadores/perro.png');
+ sync(mark,null);assert.equal(mark.hidden,true);
+ sync(mark,{icon:'perro'});assert.equal(mark.hidden,false);assert.equal(mark.src,'/jugadores/perro.png');
+});
 test('Turn indicator points inward from the nearest board edge',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
  const source=app.slice(app.indexOf('function turnIndicatorPlacement('),app.indexOf('let turnFrame='));
@@ -666,7 +686,7 @@ test('The game pauses when everyone is away and resumes when someone reconnects'
  q.seen=now+1;game.tick(r,now+1);
  assert.equal(r.phase,'roll');assert.equal(r.players[r.turn],q);
 });
-test('Salary, visiting jail, direct jail and optional vacation pot follow corner rules',()=>{
+test('Salary, visiting jail, direct jail and optional contributions follow corner rules',()=>{
  for(const [pos,doubleStart,expected] of [[37,false,1700],[37,true,1900],[38,true,1700]]){
   const {r,p}=match({doubleStart});fixedRoll(r);p.pos=pos;
   game.act(r,p,{action:'roll'});assert.equal(p.cash,expected);
@@ -685,7 +705,7 @@ test('Salary, visiting jail, direct jail and optional vacation pot follow corner
   const {r,p}=match({jackpot:enabled});fixedRoll(r);p.pos=1;
   game.act(r,p,{action:'roll'});assert.equal(r.pot,enabled?150:0);
   r.phase='roll';p.pos=17;game.act(r,p,{action:'roll'});
-  assert.equal(p.cash,enabled?1650:1500);assert.equal(r.pot,0);assert.equal(p.vacation,1);
+  assert.equal(p.cash,enabled?1500:1350);assert.equal(r.pot,0);assert.equal(p.vacation,1);
  }
 });
 test('Moving to the arrest corner retains the complete path on all boards',()=>{
@@ -695,14 +715,33 @@ test('Moving to the arrest corner retains the complete path on all boards',()=>{
   assert.deepEqual(p.movement,{from:arrest-3,path:[arrest-2,arrest-1,arrest],direct:true,to:r.board.findIndex(tile=>tile.type==='jail')});
  }
 });
-test('Vacation awards $150, ends doubles and skips exactly the next turn',()=>{
+test('Vacation with an empty pot ends doubles and skips exactly the next turn',()=>{
  const {r,p,q}=match();fixedRoll(r,2,2);p.pos=16;
  game.act(r,p,{action:'roll'});
- assert.equal(p.pos,20);assert.equal(p.cash,1650);assert.equal(p.vacation,1);assert.equal(r.extra,false);
+ assert.equal(p.pos,20);assert.equal(p.cash,1500);assert.equal(r.pot,0);assert.equal(p.vacation,1);assert.equal(r.extra,false);
  game.act(r,p,{action:'end'});assert.equal(r.players[r.turn],q);
  r.phase='end';game.act(r,q,{action:'end'});
  assert.equal(r.players[r.turn],q);assert.equal(p.vacation,0);assert.match(r.log.join(' '),/pierde este turno por vacaciones/);
  r.phase='end';game.act(r,q,{action:'end'});assert.equal(r.players[r.turn],p);
+});
+test('Community chest payments accumulate for vacation regardless of the optional rule',()=>{
+ for(const jackpot of [false,true]){
+  const {r,p,q}=match({jackpot});fixedRoll(r);
+  p.pos=14;nextCard(r,'fund','fine');game.act(r,p,{action:'roll'});
+  assert.equal(p.cash,1400);assert.equal(r.pot,100);
+  r.turn=1;r.phase='roll';q.pos=14;nextCard(r,'fund','pay');game.act(r,q,{action:'roll'});
+  assert.equal(q.cash,1450);assert.equal(r.pot,150);
+  r.turn=0;r.phase='roll';p.pos=14;r.assets[1].owner=p.id;r.assets[1].level=1;
+  nextCard(r,'fund','repairs');game.act(r,p,{action:'roll'});
+  assert.equal(p.cash,1360);assert.equal(r.pot,190);
+  r.turn=1;r.phase='roll';q.pos=17;game.act(r,q,{action:'roll'});
+  assert.equal(q.cash,1640);assert.equal(r.pot,0);assert.equal(q.vacation,1);
+ }
+});
+test('Unpaid community chest debt enters the pot only after settlement',()=>{
+ const {r,p}=match();fixedRoll(r);p.pos=14;p.cash=0;nextCard(r,'fund','fine');
+ game.act(r,p,{action:'roll'});assert.equal(r.phase,'debt');assert.equal(r.pot,0);
+ p.cash=100;game.act(r,p,{action:'settle'});assert.equal(p.cash,0);assert.equal(r.pot,100);
 });
 test('Jailed owners cannot collect rent, but visitors and released owners can',()=>{
  const {r,p,q}=match();r.assets[1].owner=q.id;q.jail=3;fixedRoll(r);p.pos=38;
