@@ -184,6 +184,7 @@ function bankrupt(r,p,creditor) {
  else for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
  p.cardDecks=[];
  p.cash=0; p.cards=0; p.out=true; r.debt=null;r.eliminations.push({player:p.id,reason:'bankrupt'});
+ announce(r,{player:p.id,bankruptcy:true});
  if(p.loan&&p.loan.status!=='paid')p.loan.status='defaulted';
  r.offers=r.offers.filter(o=>o.from!==p.id&&o.to!==p.id);
  log(r,p.name+' se declaró en quiebra.');

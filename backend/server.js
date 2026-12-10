@@ -1,19 +1,17 @@
 const http = require('node:http');
 const {randomBytes,scrypt,timingSafeEqual} = require('node:crypto');
 const {promisify} = require('node:util');
-const {readFileSync,existsSync} = require('node:fs');
+const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const game = require('./game');
 const boards = require('./board');
 const rooms = new Map(), accounts = new Map(), closedRooms = new Map();
 const passwordAttempts = new Map(), joinAttempts = new Map(), derivePassword=promisify(scrypt);
-const types = {'index.html':'text/html','style.css':'text/css','app.js':'text/javascript','dice3d.bundle.js':'text/javascript'};
+const types = {'index.html':'text/html','style.css':'text/css','app.js':'text/javascript','dice3d.bundle.js':'text/javascript','musica-partida.wav':'audio/wav'};
 types['imagenes/logo.png']='image/png';
 for(const name of ['salida','carcel','vacaciones','ir-carcel'])types['imagenes/'+name+'.svg']='image/svg+xml';
 for(const token of game.tokens)types['jugadores/'+token.id+'.png']='image/png';
 const files = Object.fromEntries(Object.keys(types).map(name=>[name,readFileSync(join(__dirname,'..','frontend',name))]));
-const musicPath=join(__dirname,'..','frontend','Dime-Por-Qué_lyricsvideo_v_1.ogg');
-if(existsSync(musicPath)){types['musica-partida.ogg']='audio/ogg';files['musica-partida.ogg']=readFileSync(musicPath);}
 for(const code of ['bo','co','cl','ar','pe','il','mx','py','uy','ec','ve','br','pa','cr','ni','hn','sv','gt','cu','do','ht','jm','ca','us','de','es','fr','it','pt','ru','cn']){
  const name='banderas/'+code+'.svg';
  types[name]='image/svg+xml';

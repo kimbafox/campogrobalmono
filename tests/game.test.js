@@ -182,11 +182,37 @@ test('Eliminations record bankruptcy and departures once, including team winners
  const d=game.add(r,'d',{name:'Luz'},stats());
  game.act(r,a,{action:'rules',teams:true});game.act(r,a,{action:'start'});
  r.phase='debt';r.debt={amount:2000};game.act(r,a,{action:'bankrupt'});
+ assert.deepEqual(r.announcements.map(({player,bankruptcy})=>({player,bankruptcy})),[{player:'a',bankruptcy:true}]);
  game.leave(r,a);
  assert.deepEqual(r.eliminations,[{player:'a',reason:'bankrupt'}]);
  game.leave(r,d);
  assert.deepEqual(r.eliminations,[{player:'a',reason:'bankrupt'},{player:'d',reason:'left'}]);
+ assert.equal(r.announcements.length,1);
  assert.equal(r.phase,'finished');assert.deepEqual(r.winners,[b.id,c.id]);
+});
+test('Bankruptcy announcement finishes before victory and does not replay',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf("let announcementRoom="),app.indexOf("let lastMatch="));
+ const node=()=>({children:[],hidden:true,open:false,style:{setProperty(){}},
+  append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},
+  setAttribute(){},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;}});
+ const nodes={achievement:node(),bankruptcy:node(),closeVictory:node(),victory:node()};
+ const state={code:'TEST',phase:'finished',announcements:[{id:1,at:Date.now(),player:'a',bankruptcy:true}]};
+ const player={id:'a',name:'Ada',icon:'gato'},sounds=[];
+ let timer;
+ const context=vm.createContext({state,$:id=>nodes[id],el:()=>node(),person:()=>player,tokenImage:()=>node(),
+  setTimeout:fn=>{timer=fn;return 1;},clearTimeout:()=>{},playEffect:name=>sounds.push(name)});
+ vm.runInContext(source+'\nshowVictory=()=>{globalThis.victories=(globalThis.victories||0)+1;};renderAnnouncements();maybeShowVictory();',context);
+ assert.equal(nodes.bankruptcy.open,true);
+ assert.equal(context.victories,undefined);
+ assert.deepEqual(sounds,[]);
+ timer();
+ assert.equal(nodes.bankruptcy.open,false);
+ assert.equal(context.victories,1);
+ assert.deepEqual(sounds,['victory']);
+ vm.runInContext('renderAnnouncements();maybeShowVictory();',context);
+ assert.equal(nodes.bankruptcy.open,false);
+ assert.equal(context.victories,1);
 });
 test('Board positions start at the upper left and visit every square clockwise',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
@@ -373,6 +399,12 @@ test('Network room shares state between clients, restricts actions, and serves f
  assert.match(script.headers.get('content-type'),/^text\/javascript/);
  const scriptText=await script.text();
  assert.match(scriptText,/\/api\/room/);assert.doesNotMatch(scriptText,/12 casillas|Patrimonio latinoamericano/);
+ assert.match(scriptText,/\/musica-partida\.wav/);
+ const music=await fetch(root+'/musica-partida.wav'),musicData=Buffer.from(await music.arrayBuffer());
+ assert.equal(music.status,200);assert.equal(music.headers.get('content-type'),'audio/wav');
+ assert.equal(musicData.toString('ascii',0,4),'RIFF');assert.equal(musicData.toString('ascii',8,12),'WAVE');
+ assert.ok(musicData.length>44);
+ assert.equal((await fetch(root+'/musica-partida.ogg')).status,404);
  assert.equal(dice.status,200);
  assert.match(dice.headers.get('content-type'),/^text\/javascript/);
  const image=await fetch(root+'/jugadores/'+game.tokens[0].id+'.png');

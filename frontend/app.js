@@ -62,7 +62,7 @@ const photoArticles={
 };
 const photoCache=new Map();
 let state, session, feed='history', busy=false, polling=false, sound=true, audio, toastTimer;
-const music=new Audio('/musica-partida.ogg');
+const music=new Audio('/musica-partida.wav');
 music.loop=true;music.volume=.035;music.preload='none';
 let musicPending=false,musicBlocked=false,musicAwaitingGesture=false;
 let diceRenderer, diceRendererReady, dice3dFailed=false, diceRequestId=0;
@@ -1323,18 +1323,36 @@ const announcementQueue=[];
 function resetAnnouncements(){
  clearTimeout(announcementTimer);announcementTimer=null;currentAnnouncement=null;announcementRoom='';lastAnnouncement=0;
  announcementQueue.length=0;$('achievement').hidden=true;$('achievement').replaceChildren();
+ if($('bankruptcy').open)$('bankruptcy').close();
+ $('bankruptcy').hidden=true;$('bankruptcy').replaceChildren();
+}
+function finishAnnouncement(){
+ if(currentAnnouncement?.bankruptcy){$('bankruptcy').close();$('bankruptcy').hidden=true;}
+ else $('achievement').hidden=true;
+ announcementTimer=null;currentAnnouncement=null;showAnnouncement();maybeShowVictory();
 }
 function showAnnouncement(){
  if(announcementTimer||!announcementQueue.length||state.phase==='auction')return;
  const event=announcementQueue.shift(), player=person(event.player), panel=$('achievement');
  currentAnnouncement=event;
+ if(event.bankruptcy){
+  const dialog=$('bankruptcy'),card=el('div',undefined,'bankruptcy-card'),stage=el('div',undefined,'bankruptcy-stage');
+  const image=tokenImage(player.icon,'Ficha de '+player.name);image.className='bankruptcy-token';
+  const tears=el('span',undefined,'bankruptcy-tears');tears.setAttribute('aria-hidden','true');
+  tears.append(el('span'),el('span'));stage.append(image,tears);
+  const copy=el('div',undefined,'bankruptcy-copy'),title=el('strong',player.name+' entró en bancarrota');
+  title.id='bankruptcyTitle';copy.append(el('span','Fin de la partida para','bankruptcy-label'),title);
+  card.append(stage,copy);dialog.replaceChildren(card);dialog.hidden=false;dialog.showModal();
+  announcementTimer=setTimeout(finishAnnouncement,4000);
+  return;
+ }
  if(event.card){
   const card=el('div',undefined,'draw-popup'), copy=el('div',undefined,'draw-copy'), art=el('div',undefined,'draw-card');
   const image=tokenImage(player.icon,'Ficha de '+player.name);image.className='draw-token';
   copy.append(el('span',event.card.deck,'draw-label'),el('strong',player.name),el('p',event.card.text));
   art.append(el('span',event.card.deck,'draw-card-title'),el('span',event.card.deck==='Suerte'?'?':'▣','draw-symbol'),image);
   card.append(copy,art);panel.replaceChildren(card);panel.hidden=false;
-  announcementTimer=setTimeout(()=>{panel.hidden=true;announcementTimer=null;currentAnnouncement=null;showAnnouncement();},4000);
+  announcementTimer=setTimeout(finishAnnouncement,4000);
   return;
  }
  const card=el('div',undefined,'achievement-card'), image=tokenImage(player.icon,'Ficha de '+player.name);
@@ -1346,13 +1364,15 @@ function showAnnouncement(){
   const tile=groupTile(group),tag=el('span','Grupo de '+tile.country+' completo','achievement-group');tag.style.setProperty('--band',groupColor(tile));copy.append(tag);
  }
  card.append(image,copy);panel.replaceChildren(card);panel.hidden=false;
- announcementTimer=setTimeout(()=>{panel.hidden=true;announcementTimer=null;currentAnnouncement=null;showAnnouncement();},4000);
+ announcementTimer=setTimeout(finishAnnouncement,4000);
 }
 function renderAnnouncements(){
  if(announcementRoom!==state.code){resetAnnouncements();announcementRoom=state.code;}
  if(state.phase==='auction'&&currentAnnouncement){
   clearTimeout(announcementTimer);announcementTimer=null;announcementQueue.unshift(currentAnnouncement);
-  currentAnnouncement=null;$('achievement').hidden=true;
+  if(currentAnnouncement.bankruptcy){$('bankruptcy').close();$('bankruptcy').hidden=true;}
+  else $('achievement').hidden=true;
+  currentAnnouncement=null;
  }
  for(const event of state.announcements){
   if(event.id>lastAnnouncement&&Date.now()-event.at<4000)announcementQueue.push(event);
@@ -1361,7 +1381,13 @@ function renderAnnouncements(){
  showAnnouncement();
 }
 let victoryRoom='';
+$('bankruptcy').addEventListener('cancel',event=>event.preventDefault());
+function maybeShowVictory(){
+ if(state?.phase!=='finished'||victoryRoom===state.code||currentAnnouncement?.bankruptcy||announcementQueue.some(event=>event.bankruptcy))return;
+ victoryRoom=state.code;playEffect('victory');showVictory();
+}
 function showVictory(){
+ if(currentAnnouncement?.bankruptcy||announcementQueue.some(event=>event.bankruptcy)){alertText('Espera a que termine el aviso de bancarrota.');return;}
  const winners=$('victoryWinners'), ranking=$('victoryRanking');
  winners.replaceChildren(...state.winners.map(id=>{
   const p=person(id), item=el('div',undefined,'victory-winner'), stage=el('span',undefined,'victory-stage');
@@ -1398,6 +1424,6 @@ function render() {
  if(lastMatch===signature){updateClock();return;}
  lastMatch=signature;
  trackBalances();drawBoard();renderSpeech();moves();renderAuction();roster();renderFeed();renderAnnouncements();syncSpecialDialog();
- if(state.phase==='finished'&&victoryRoom!==state.code){victoryRoom=state.code;playEffect('victory');showVictory();}
+ maybeShowVictory();
 }
 setInterval(poll,850);setInterval(updateClock,250);setInterval(refreshRoomList,5000);poll();void refreshRoomList();
