@@ -769,22 +769,43 @@ function details(p){
 function offerArrow(offer){
  const from=person(offer.from), to=person(offer.to);
  const control=button('',()=>openOffer(offer.id),'offer-arrow');
- const arrow=el('span','→','offer-direction');arrow.setAttribute('aria-hidden','true');
- const participant=p=>{const item=el('span',undefined,'offer-person');item.append(badge(p),el('span',p.name));return item;};
- control.append(participant(from),arrow,participant(to));
+ const arrow=el('span','⇄','offer-direction');arrow.setAttribute('aria-hidden','true');
+ const participant=(p,bundle)=>{
+  const item=el('span',undefined,'offer-person'), heading=el('span',undefined,'offer-person-heading');
+  heading.append(badge(p),el('strong',p.name));item.append(heading);
+  const amounts=[];
+  if(bundle.cash)amounts.push(money(bundle.cash,true));
+  if(bundle.cards)amounts.push(bundle.cards+' salvoconducto'+(bundle.cards===1?'':'s'));
+  if(amounts.length)item.append(el('small',amounts.join(' · ')));
+  for(const i of bundle.ids.slice(0,2)){
+   const tile=state.board[i], property=el('span',undefined,'offer-preview-property');
+   if(tile.country)property.append(flagImage(tile.country,'property-flag',''));
+   else property.append(el('span',symbols[tile.type]||'','property-icon'));
+   property.append(el('span',tile.name));item.append(property);
+  }
+  if(bundle.ids.length>2)item.append(el('small','+'+(bundle.ids.length-2)+' propiedades'));
+  if(!amounts.length&&!bundle.ids.length)item.append(el('small','Sin aportes'));
+  return item;
+ };
+ control.append(participant(from,offer.give),arrow,participant(to,offer.get));
  control.setAttribute('aria-label','Ver oferta de '+from.name+' para '+to.name);
  control.title=from.name+' → '+to.name;
  return control;
 }
-function offerBundle(player,bundle){
+function tradeParty(player,recipient){
+ const head=el('div',undefined,'trade-party'), text=el('div',undefined,'trade-party-text');
+ text.append(el('strong',player.name),el('small','Entrega a '+recipient.name));
+ head.append(badge(player),text);return head;
+}
+function offerBundle(player,recipient,bundle){
  const section=el('section',undefined,'offer-bundle');
- section.append(el('h3',player.name+' ofrece'));
- if(bundle.cash)section.append(el('p','Efectivo · '+money(bundle.cash)));
- if(bundle.cards)section.append(el('p','Salvoconductos · '+bundle.cards));
+ section.append(tradeParty(player,recipient));
+ if(bundle.cash)section.append(el('p','Efectivo · '+money(bundle.cash,true),'trade-amount'));
+ if(bundle.cards)section.append(el('p','Salvoconductos · '+bundle.cards,'trade-amount'));
  for(const i of bundle.ids){
   const t=state.board[i], card=el('div',undefined,'offer-property');
   card.style.setProperty('--band',groupColor(t));
-  card.append(propertyIdentity(t),el('small',[t.price?money(t.price,true):'',state.assets[i].mortgage?'Hipotecada':''].filter(Boolean).join(' · ')));
+  card.append(propertyIdentity(t),el('small',[t.price?money(t.price,true):'',state.assets[i].owner!==player.id?'Ya no pertenece a '+player.name:state.assets[i].mortgage?'Hipotecada':''].filter(Boolean).join(' · ')));
   section.append(card);
  }
  if(!bundle.cash&&!bundle.cards&&!bundle.ids.length)section.append(el('p','Sin aportes','muted'));
@@ -794,26 +815,30 @@ function openOffer(id){
  const offer=state.offers.find(o=>o.id===id);
  if(!offer){alertText('Esta oferta ya no está disponible.');return;}
  const from=person(offer.from), to=person(offer.to), grid=el('div',undefined,'trade-grid'), controls=el('div',undefined,'actions');
- grid.append(offerBundle(from,offer.give),offerBundle(to,offer.get));
+ grid.append(offerBundle(from,to,offer.give),offerBundle(to,from,offer.get));
  if(offer.to===state.me){
   const available=!me().out&&state.phase!=='finished'&&(state.rules.tradeOutside||[offer.from,offer.to].includes(state.players[state.turn].id));
   const accept=button('Aceptar',async()=>{if(await action('accept',{id}))$('dialog').close();},'primary');accept.disabled=!available;
   const counter=button('Contraoferta',()=>trade(from,offer));counter.disabled=!available||(!state.rules.tradeOutside&&state.players[state.turn].id!==state.me);
   controls.append(accept,button('Rechazar',async()=>{if(await action('decline',{id}))$('dialog').close();}),counter);
- }else controls.append(button('Retirar oferta',async()=>{if(await action('cancel',{id}))$('dialog').close();}));
- open('Oferta de '+from.name+' para '+to.name,grid,controls);
+ }else if(offer.from===state.me)controls.append(button('Retirar oferta',async()=>{if(await action('cancel',{id}))$('dialog').close();}));
+ else controls.append(el('p','Solo observación: únicamente los participantes pueden responder.','muted'));
+ open('Propuesta de intercambio',grid,controls);
 }
 function trade(q,offer){
  const current=me(), grid=el('div',undefined,'trade-grid');
- function column(p,title,bundle={}){
-  const f=el('fieldset',undefined,'stack');f.append(el('legend',title));
+ function column(p,recipient,bundle={}){
+  const f=el('fieldset',undefined,'trade-editor');
+  f.append(el('legend','Entrega de '+p.name,'visually-hidden'),tradeParty(p,recipient));
   const cash=el('input'), cards=el('input');
   for(const [node,max,value] of [[cash,p.cash,bundle.cash],[cards,p.cards,bundle.cards]]){node.type='number';node.min=0;node.max=max;node.step=1;node.value=value||0;}
   const slider=el('input');slider.type='range';slider.min=0;slider.max=p.cash;slider.step=1;slider.value=cash.value;
   slider.oninput=()=>{cash.value=slider.value;};cash.oninput=()=>{slider.value=cash.value;};
-  f.append(field('Efectivo en '+state.currency.name,cash),field('Ajustar efectivo',slider));
+  const adjustment=el('details',undefined,'trade-adjustment');
+  adjustment.append(el('summary','Ajustar monto'),field('Ajustar efectivo de '+p.name,slider));
+  f.append(field('Efectivo ($)',cash),el('small','Saldo: '+money(p.cash,true),'muted'),adjustment);
   if(p.cards)f.append(field('Salvoconductos',cards));
-  const boxes=[];
+  const boxes=[],properties=el('div',undefined,'trade-properties');
   state.assets.forEach((a,i)=>{
    if(a.owner!==p.id)return;
    const box=el('input');box.type='checkbox';
@@ -821,15 +846,18 @@ function trade(q,offer){
    if(a.mortgage)identity.querySelector('.property-identity-text').append(el('small','Hipotecada'));
    card.append(identity,box);
    box.disabled=state.assets.some((asset,j)=>state.board[j].group===title.group&&asset.level>0);
+   if(box.disabled)identity.querySelector('.property-identity-text').append(el('small','Grupo con edificios'));
    box.checked=!box.disabled&&Boolean(bundle.ids?.includes(i));
    card.style.setProperty('--band',groupColor(title));
-   boxes.push([i,box]);f.append(card);
+   boxes.push([i,box]);properties.append(card);
   });
+  if(boxes.length)f.append(el('strong','Propiedades','trade-properties-title'),properties);
+  else f.append(el('p','Sin propiedades para ofrecer.','muted'));
   grid.append(f);
   return ()=>({cash:Number(cash.value),cards:Number(cards.value),ids:boxes.filter(([,b])=>b.checked).map(([i])=>i)});
  }
- const give=column(current,'Das',offer?.get),get=column(q,'Pides',offer?.give);
- open('Negociar con '+q.name,grid,button(offer?'Enviar contraoferta':'Enviar oferta',async()=>{
+ const give=column(current,q,offer?.get),get=column(q,current,offer?.give);
+ open('Proponer intercambio',el('p','Elige lo que entrega cada jugador.','muted'),grid,button(offer?'Enviar contraoferta':'Enviar oferta',async()=>{
   if(await action('offer',{target:q.id,give:give(),get:get(),counter:offer?.id}))$('dialog').close();
  },'primary'));
 }

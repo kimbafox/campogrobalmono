@@ -66,7 +66,7 @@ function view(r,p) {
  return {...publicRoom, assets:r.assets?.map((asset,i)=>({...asset,currentRent:r.board[i].price&&asset.owner?game.rent(r,i,1):null})), protected:!!password, reconnectGrace:game.reconnectGrace, mapPreview:r.phase==='lobby'?boards[r.rules.map].map(({name,type,country,group})=>({name,type,country,group})):undefined,
   currency:game.currency, tokenCatalog:game.tokens, players:r.players.map(({blocked,friends,seen,pendingDebt,...q})=>({...q,online:Date.now()-seen<12000,away:Date.now()-seen>=game.reconnectGrace,reconnectUntil:Date.now()-seen>=12000?seen+game.reconnectGrace:undefined,debtPending:!!pendingDebt})),
   chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
-  offers:r.offers.filter(o=>o.from===p.id||o.to===p.id),
+  offers:r.offers,
   blocked:p.blocked,friends:p.friends,me:p.id};
 }
 function roomSummary(r) {

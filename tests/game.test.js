@@ -385,6 +385,36 @@ test('Expelling the last other player closes the room',async()=>{
  assert.equal((await call(path,{action:'kick',target:lobby.players[1].id},host.token))[0],401);
  assert.equal((await fetch(root+'/api/rooms?code='+host.code)).status,404);
 });
+test('Other room members can observe offers but cannot respond or counter them',async()=>{
+ const createRoom=game.room;
+ let room,host;
+ const call=async(path,data,token)=>{
+  const res=await fetch(root+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{Authorization:token}:{})},body:data?JSON.stringify(data):undefined});
+  return [res.status,await res.json()];
+ };
+ game.room=code=>{room=createRoom(code);return room;};
+ try {[,host]=await call('/api/join',{create:true,name:'Anfitrión'});} finally {game.room=createRoom;}
+ const [,guest]=await call('/api/join',{code:host.code,name:'Invitado'});
+ const [,observer]=await call('/api/join',{code:host.code,name:'Observador'});
+ const path='/api/room?code='+host.code;
+ const [,started]=await call(path,{action:'start'},host.token);
+ const guestId=started.players.find(p=>p.name==='Invitado').id;
+ room.assets[1].owner=started.me;room.assets[3].owner=guestId;
+ const [,sent]=await call(path,{action:'offer',target:guestId,give:{cash:100,ids:[1]},get:{cash:50,ids:[3]}},host.token);
+ const offer=sent.offers[0];
+ const [,visible]=await call(path,undefined,observer.token);
+ assert.deepEqual(visible.offers,[offer]);
+ for(const action of ['accept','decline','cancel']){
+  assert.equal((await call(path,{action,id:offer.id},observer.token))[0],400);
+ }
+ assert.equal((await call(path,{action:'offer',target:started.me,counter:offer.id,give:{cash:1}},observer.token))[0],400);
+ const [,countered]=await call(path,{action:'offer',target:started.me,counter:offer.id,give:{cash:25,ids:[3]},get:{cash:55,ids:[1]}},guest.token);
+ assert.equal(countered.offers.length,1);assert.notEqual(countered.offers[0].id,offer.id);
+ assert.deepEqual((await call(path,undefined,observer.token))[1].offers,countered.offers);
+ assert.equal((await call(path,{action:'accept',id:countered.offers[0].id},host.token))[0],200);
+ const [,done]=await call(path,undefined,observer.token);
+ assert.deepEqual(done.offers,[]);assert.equal(done.assets[1].owner,guestId);assert.equal(done.assets[3].owner,started.me);
+});
 test('Protected rooms validate access, keep passwords private and reject duplicate names',async()=>{
  const call=async(data,token)=>{
   const res=await fetch(root+(token?'/api/room?code='+data.code:'/api/join'),{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:token}:{})},body:JSON.stringify(data)});
