@@ -32,7 +32,7 @@ Para probar con dos jugadores en la misma computadora, abre una ventana normal y
 
 - En el menú, usa «Crear partida», introduce un código o elige una sala activa; escribe tu nombre al confirmar. En la sala de espera puedes elegir tu ficha y, si la partida es por equipos, tu equipo. El anfitrión inicia la partida y configura sus reglas.
 - Durante tu turno, sigue los botones del panel central: «Tirar dados», «Comprar» o «Subastar» cuando corresponda y, al terminar, «Terminar turno». Si sacas dobles, aparecerá «Tirar de nuevo».
-- Haz clic o toca una casilla del tablero para abrir su tarjeta y consultar precio, alquiler y grupo. Usa «Anterior» y «Siguiente» para recorrer sus secciones sin desplazarte. En celular también puedes abrir «Ver casillas» para seleccionar una casilla desde una lista.
+- Haz clic o toca una casilla del tablero para abrir su tarjeta y consultar imagen, precio, alquiler y grupo. Las acciones disponibles aparecen abajo. En celular también puedes abrir «Ver casillas» para seleccionar una casilla desde una lista.
 - El tablero se ajusta al espacio disponible para verse completo; en Potencias Mundiales, «Vista completa» restablece el tamaño y los botones +/− permiten ampliarlo y recorrerlo. En celulares, gira el dispositivo a horizontal para jugar y usa «Acciones», «Jugadores», «Chat» y «Prop.» para cambiar de panel. En vertical, el panel elegido aparece debajo del tablero.
 - Una flecha del color del jugador en turno aparece fuera del tablero y sigue su ficha.
 - Usa «Mis propiedades» para revisar tus títulos y las acciones disponibles, como construir, vender o hipotecar. «Negociar» permite proponer intercambios; las ofertas pendientes aparecen en «Intercambios».

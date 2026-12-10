@@ -262,7 +262,7 @@ test('Property icons use flags for cities and planes for airports with a country
 });
 test('Portfolio property shortcuts respect rules and perform building, sale and mortgage actions',async()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
- const source=app.slice(app.indexOf('function propertyControls('),app.indexOf('function property(i,'));
+ const source=app.slice(app.indexOf('function propertyControls('),app.indexOf('function property(i)'));
  const {r,p,q}=match({even:true});
  r.me=p.id;
  const city=r.board.findIndex(tile=>tile.type==='city');
@@ -308,13 +308,13 @@ test('Portfolio property shortcuts respect rules and perform building, sale and 
  assert.equal(find('Vender hotel').disabled,true);
  assert.match(find('Vender hotel')['aria-label'],/turno/);
 });
-test('Property sections retain information and return to management after an action',()=>{
+test('Property card shows its information and photo together with actions below',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
- const source=app.slice(app.indexOf('function property(i,'),app.indexOf('function photoText('));
+ const source=app.slice(app.indexOf('function property(i)'),app.indexOf('function photoText('));
  const {r,p}=match();r.me=p.id;
  const city=r.board.findIndex(tile=>tile.type==='city');r.assets[city].owner=p.id;
  const el=(tag,text,cls)=>({tag,textContent:text,cls,children:[],style:{setProperty(){}},
-  append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},
+  append(...nodes){this.children.push(...nodes);},prepend(...nodes){this.children.unshift(...nodes);},
   setAttribute(name,value){this[name]=value;}});
  const button=(text,onclick)=>({textContent:text,onclick});
  const dialog={classList:{add(){}}};let content,actionDone;
@@ -324,12 +324,16 @@ test('Property sections retain information and return to management after an act
   photoArticles:{[r.board[city].name]:'photo'},propertyPhoto:()=>el('figure','Foto'),
   open:(title,node)=>{content=node;},$:()=>dialog});
  property(city);
- const nav=content.children[0], body=content.children[1], labels=[];
- while(true){labels.push(nav.children[1].textContent.split(' · ')[0]);if(nav.children[2].disabled)break;nav.children[2].onclick();}
- assert.deepEqual(labels,['Resumen','Historia','Alquileres','Grupo','Mejoras','Foto']);
- assert.equal(body.children[0].children[0].textContent,'Foto');
- actionDone();assert.match(content.children[0].children[1].textContent,/^Mejoras/);
- assert.ok(content.children[1].children[0].children.some(node=>node.textContent==='Controles'));
+ const main=content.children[0], visual=main.children[0], info=main.children[1];
+ assert.equal(visual.children[0].textContent,'Foto');
+ assert.ok(info.children[0].children.some(node=>node.textContent===r.board[city].history));
+ assert.equal(info.children[1].children[0].cls,'rents');
+ assert.equal(info.children[1].children[1].cls,'building-panel');
+ assert.equal(content.children[1].textContent,'Controles');
+ actionDone();assert.equal(content.children[1].textContent,'Controles');
+ property(0);
+ assert.equal(content.children[0].children.length,1);
+ assert.match(content.children[0].children[0].children[0].children[0].textContent,/Cobra/);
 });
 test('Room pagination adapts to screen size and clamps the current page',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');

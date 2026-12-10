@@ -702,16 +702,23 @@ function propertyControls(i,onSuccess){
  }
  return controls;
 }
-function property(i,selected='Resumen') {
- const t=state.board[i], a=state.assets[i], owner=person(a.owner), content=el('div',undefined,'property-content'), pages=[];
- const page=label=>{const node=el('section',undefined,'property-page');pages.push({label,node});return node;};
- const summary=page('Resumen');
+function property(i) {
+ const t=state.board[i], a=state.assets[i], owner=person(a.owner);
+ const content=el('div',undefined,'property-content'), main=el('div',undefined,'property-main');
+ const info=el('div',undefined,'property-info'), summary=el('section',undefined,'property-summary');
+ main.setAttribute('role','region');main.setAttribute('aria-label','Información de '+t.name);main.tabIndex=0;
  if(t.country)summary.append(el('p',[t.country,t.era].filter(Boolean).join(' · '),'eyebrow'));
  if(t.type==='city'){
   const groupLabel=el('p','Grupo de '+t.country+' · Franja hacia el centro','property-group');
   groupLabel.style.setProperty('--band',groupColor(t));summary.append(groupLabel);
  }
- if(t.history)page('Historia').append(el('p',t.history));
+ if(t.history)summary.append(el('p',t.history));
+ info.append(summary);
+ if(photoArticles[t.name]){
+  const visual=el('div',undefined,'property-visual');visual.append(propertyPhoto(t.name));
+  if(t.type==='service')visual.append(el('small','Imagen ilustrativa de infraestructura.','muted'));
+  main.append(visual);
+ }
  if(t.price) {
   summary.append(el('p',(owner?'Titular · '+owner.name:'Disponible')+' · Precio '+money(t.price)));
   const group=state.board.flatMap((title,j)=>title.group===t.group?[{title,asset:state.assets[j]}]:[]);
@@ -723,7 +730,8 @@ function property(i,selected='Resumen') {
    const rents=el('dl',undefined,'rents');
    for(const [j,l] of ['Sin mejoras','Grupo completo','1 casa','2 casas','3 casas','4 casas','Hotel'].entries())
     rents.append(el('dt',l),el('dd',money(base*[1,2,5,15,35,60,90][j])));
-   page('Alquileres').append(rents);
+   const details=el('div',undefined,'property-details');
+   details.append(rents);
    const section=el('section',undefined,'building-panel');
    section.style.setProperty('--band',groupColor(t));
    section.append(el('strong','Casas y hoteles'),el('p','Tu grupo de '+t.country+': '+group.filter(item=>item.asset.owner===p.id).length+' de '+group.length+' terrenos.'));
@@ -732,8 +740,8 @@ function property(i,selected='Resumen') {
     const holder=person(item.asset.owner);
     list.append(el('li',item.title.name+' · '+(holder?(holder.id===p.id?'Tuyo':holder.name):'Sin dueño')+(item.asset.mortgage?' · Hipotecado':'')));
    }
-   section.append(list);page('Grupo').append(section);
-   const management=page('Mejoras');
+   section.append(list);details.append(section);info.append(details);
+   const management=el('section',undefined,'property-management');
    management.append(el('p','Mejoras: '+(a.level===5?'hotel':a.level+' de 4 casas · Próxima mejora: '+money(cost))));
    if(owner?.id===p.id){
     let reason='';
@@ -749,35 +757,20 @@ function property(i,selected='Resumen') {
     else reason=a.level===4?'Puedes comprar un hotel.':'Puedes comprar una casa.';
     management.append(el('p',reason,'building-status'));
    }
-  } else page('Alquileres').append(el('p',t.type==='hub'?'Alquiler por aeropuertos del titular · '+(state.rules.map==='world'?[50,100,200,400]:[25,50,100,200]).map(amount=>money(amount)).join(' / ')+'.':state.rules.map==='world'?'Alquiler · 4, 8, 12 o 16 veces la tirada según la cantidad de empresas.':'Alquiler · 4 veces la tirada con una empresa, o 10 veces si el titular posee dos o más.'));
+   info.append(management);
+  } else info.append(el('p',t.type==='hub'?'Alquiler por aeropuertos del titular · '+(state.rules.map==='world'?[50,100,200,400]:[25,50,100,200]).map(amount=>money(amount)).join(' / ')+'.':state.rules.map==='world'?'Alquiler · 4, 8, 12 o 16 veces la tirada según la cantidad de empresas.':'Alquiler · 4 veces la tirada con una empresa, o 10 veces si el titular posee dos o más.'));
   const loan=t.mortgageValue||Math.floor(t.price/2);
   const canManage=owner?.id===state.me&&state.players[state.turn].id===state.me&&!['auction','finished'].includes(state.phase);
-  const management=t.type==='city'?pages.find(item=>item.label==='Mejoras').node:state.rules.mortgage||canManage?page('Gestión'):null;
-  if(state.rules.mortgage)management.append(el('p',a.mortgage?'🔒 Hipotecada · rescate '+money(Math.ceil(loan*1.1))+' · '+(state.mortgageLimit-a.mortgageLaps)+' vueltas restantes':'Préstamo hipotecario · '+money(loan)+' · plazo de '+state.mortgageLimit+' vueltas','muted'));
+  if(state.rules.mortgage)info.append(el('p',a.mortgage?'🔒 Hipotecada · rescate '+money(Math.ceil(loan*1.1))+' · '+(state.mortgageLimit-a.mortgageLaps)+' vueltas restantes':'Préstamo hipotecario · '+money(loan)+' · plazo de '+state.mortgageLimit+' vueltas','muted'));
   if(canManage) {
-   management.append(propertyControls(i,()=>property(i,t.type==='city'?'Mejoras':'Gestión')));
+   content.append(propertyControls(i,()=>property(i)));
   }
  } else {
   const salary=state.rules.map==='world'?400:200;
   const descriptions={start:'Cobra '+money(salary)+' al pasar o caer en Salida.'+(state.rules.doubleStart?' Al caer exactamente cobras '+money(salary*2)+'.':''),jail:'Si llegas normalmente, estás de visita. Si te envían preso, tienes tres intentos para sacar dobles; también puedes pagar '+money(state.rules.jailBail)+' o usar un salvoconducto. Mientras estés preso no cobras alquileres.',rest:'Recoge el bote acumulado de '+money(state.pot,true)+' y pierde tu siguiente turno.',arrest:'Ve directamente a la cárcel y termina tu turno sin cobrar por Salida.',news:'Roba una carta de Suerte y cumple su efecto.',fund:'Roba una carta de Arca comunal y cumple su efecto. Los pagos de sus cartas se acumulan en el bote de Vacaciones.',tax:'Paga '+money(t.amount)+' de impuesto.',robbery:'Puedes intentar robar $200 o $500: un dado par tiene éxito; uno impar te envía a la cárcel. Si intentaste $500, además pagas una multa de $200.',loan:'Puedes pedir $100, $500 o $1000 sin intereses y devolverlo durante las próximas tres vueltas.'};
   summary.append(el('p',descriptions[t.type]));
  }
- if(photoArticles[t.name]){
-  const photo=page('Foto');photo.append(propertyPhoto(t.name));
-  if(t.type==='service')photo.append(el('small','Imagen ilustrativa de infraestructura.','muted'));
- }
- if(pages.length>1){
-  const nav=el('nav',undefined,'property-navigation'),previous=button('← Anterior',()=>show(index-1)),next=button('Siguiente →',()=>show(index+1));
-  const label=el('span');label.setAttribute('aria-live','polite');nav.setAttribute('aria-label','Secciones de la propiedad');
-  nav.append(previous,label,next);content.append(nav);
-  let index=Math.max(0,pages.findIndex(item=>item.label===selected));
-  function show(n){
-   index=n;label.textContent=pages[index].label+' · '+(index+1)+' / '+pages.length;
-   previous.disabled=index===0;next.disabled=index===pages.length-1;
-   body.replaceChildren(pages[index].node);
-  }
-  const body=el('div',undefined,'property-page-body');content.append(body);show(index);
- }else content.append(pages[0].node);
+ main.append(info);content.prepend(main);
  open(t.name,content);$('dialog').classList.add('property-dialog');
 }
 function photoText(value){
