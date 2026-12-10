@@ -222,6 +222,15 @@ dialog{color:#f7f2ff;background:#221c35;border-color:#a987ee;box-shadow:6px 6px 
 .portfolio-icon{display:grid;place-items:center;background:#55446c;color:#fff;font-size:1.1rem}
 .portfolio-info{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .portfolio-info small{color:#e2d4f1;font-size:.74rem;line-height:1.2}
+.portfolio-card{display:grid;gap:4px}
+.portfolio-card .property-actions{gap:4px}
+.portfolio-card .property-actions button{flex:1 1 auto;padding:6px;font-size:.72rem}
+.property-actions .property-action-build{background:#17633d;border-color:#6ecb96}
+.property-actions .property-action-sell{background:#922d45;border-color:#ef8da0}
+.property-actions .property-action-mortgage{background:#76500c;border-color:#e4ba60}
+.property-actions .property-action-redeem{background:#245995;border-color:#8bbff1}
+.property-actions button:not(:disabled):hover{filter:brightness(1.2)}
+.property-actions button:disabled{background:#3a3447;border-color:#62596f;color:#c1b6cf;opacity:1}
 .property-identity{display:flex;align-items:center;gap:8px;min-width:0}
 .property-flag,.property-icon{width:30px;height:30px;flex:none;border-radius:50%}
 .property-flag{object-fit:cover;border:1px solid #ffffff99}
