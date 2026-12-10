@@ -535,7 +535,7 @@ function property(i) {
    content.append(section);
   } else content.append(el('p',t.type==='hub'?'Alquiler por aeropuertos del titular · '+[25,50,100,200].map(amount=>money(amount)).join(' / ')+'.':'Alquiler · 4 veces la tirada con una empresa, o 10 veces si el titular posee dos o más.'));
   const loan=Math.floor(t.price/2);
-  if(state.rules.mortgage)content.append(el('p',a.mortgage?'🔒 Hipotecada · rescate '+money(Math.ceil(loan*1.1)):'Préstamo hipotecario · '+money(loan),'muted'));
+  if(state.rules.mortgage)content.append(el('p',a.mortgage?'🔒 Hipotecada · rescate '+money(Math.ceil(loan*1.1))+' · '+(state.mortgageLimit-a.mortgageLaps)+' vueltas restantes':'Préstamo hipotecario · '+money(loan)+' · plazo de '+state.mortgageLimit+' vueltas','muted'));
   if(owner?.id===state.me&&state.players[state.turn].id===state.me&&!['auction','finished'].includes(state.phase)) {
    const controls=el('div',undefined,'actions');
    const cmds=[...(t.type==='city'?[[a.level>=4?'Comprar hotel · '+money(cost,true):'Comprar casa · '+money(cost,true),'build'],[a.level===5?'Vender hotel':'Vender casa','sell']]:[]),...(state.rules.mortgage?[[a.mortgage?'Levantar hipoteca':'Hipotecar',a.mortgage?'redeem':'mortgage']]:[])];
@@ -617,6 +617,7 @@ function updateClock(){
   time.textContent=(compactScreen.matches?'Reconexión':'Esperando reconexión')+' · '+remaining+' s';
   progress.value=0;return;
  }
+ if(state.phase==='debt'){time.textContent='Reloj pausado · resuelve la deuda';progress.value=Math.max(0,Math.ceil((state.baseEnd-state.debt.pausedAt)/1000));return;}
  const seconds=Math.max(0,Math.ceil(((auction?state.auction.until:state.deadline)-Date.now())/1000));
  const base=Math.max(0,Math.ceil((state.baseEnd-Date.now())/1000));
  time.textContent=auction?seconds+(compactScreen.matches?' s para puja':' s para pujar'):base+' s base · '+(seconds-base)+(compactScreen.matches?' s reserva':' s de reserva');
@@ -654,6 +655,36 @@ function renderAuction(){
  else notice.replaceChildren(el('span','Cada puja reinicia el reloj a 7 segundos.','full-label'),el('span','Cada puja reinicia el reloj a 7 s.','short-label'));
  updateClock();
 }
+function debtProperties(){
+ const content=el('div',undefined,'stack');
+ content.append(el('p',state.rules.mortgage?'Hipoteca propiedades o vende mejoras para reunir el dinero.':'Vende mejoras para reunir el dinero. Las hipotecas están desactivadas.','muted'));
+ const owned=state.assets.flatMap((asset,i)=>asset.owner===state.me?[i]:[]);
+ if(!owned.length)content.append(el('p','No tienes propiedades. Puedes negociar o declarar bancarrota.','muted'));
+ for(const i of owned){
+  const asset=state.assets[i],tile=state.board[i],card=el('div',undefined,'debt-property'),controls=el('div',undefined,'actions');
+  const levels=state.assets.flatMap((other,j)=>state.board[j].group===tile.group?[other.level]:[]);
+  card.append(propertyIdentity(tile));
+  if(asset.mortgage)card.append(el('small','Hipotecada · '+(state.mortgageLimit-asset.mortgageLaps)+' vueltas restantes','muted'));
+  if(asset.level){
+   const sell=button('Vender '+(asset.level===5?'hotel':'casa')+' · '+money(Math.floor(Math.ceil(tile.price/2)/2),true),async()=>{if(await action('sell',{i}))debtProperties();});
+   sell.disabled=state.rules.even&&asset.level!==Math.max(...levels);controls.append(sell);
+  }
+  if(state.rules.mortgage&&!asset.mortgage){
+   const mortgage=button('Hipotecar · '+money(Math.floor(tile.price/2),true),async()=>{if(await action('mortgage',{i}))debtProperties();});
+   mortgage.disabled=levels.some(level=>level>0);controls.append(mortgage);
+   if(mortgage.disabled)card.append(el('small','Vende las mejoras del grupo antes de hipotecar.','muted'));
+  }
+  card.append(controls);content.append(card);
+ }
+ open('Gestionar propiedades',content);
+}
+function debtTrade(){
+ const partners=state.players.filter(p=>p.id!==state.me&&!p.out);
+ const content=el('div',undefined,'stack');
+ if(!partners.length)content.append(el('p','No hay jugadores disponibles para negociar.','muted'));
+ for(const p of partners){const choice=button(p.name,()=>trade(p),'debt-partner');choice.prepend(badge(p));content.append(choice);}
+ open('Negociar para pagar',content);
+}
 function moves() {
  const p=state.players[state.turn], mine=p.id===state.me, c=$('status'), controls=$('moves');
  const captions={roll:p.jail?'Turno desde la cárcel':'Tira los dados',buy:'En venta · '+state.board[p.pos].name,end:state.extra?'Dobles · tienes otra tirada':'Turno resuelto',auction:'Subasta · '+(state.auction?state.board[state.auction.i].name:''),debt:state.debt?'Deuda de '+money(state.debt.amount):'',paused:'Esperando a que regrese un jugador',finished:'Ganó '+(state.winners||[]).map(id=>person(id).name).join(' y ')};
@@ -687,10 +718,11 @@ function moves() {
   }
   if(state.phase==='end')add(state.extra?'Tirar de nuevo':'Terminar turno',state.extra?'reroll':'end',{},'primary');
   if(state.phase==='debt'){
-   c.append(el('p','Saldo '+money(p.cash,true)+' · Abre tus propiedades para vender o hipotecar.','muted'));
+   c.append(el('p','Disponible '+money(p.cash,true)+' · Saldo tras pagar '+money(p.cash-state.debt.amount,true),p.cash<state.debt.amount?'debt-balance':'muted'));
    add('Pagar deuda','settle',{},'primary').disabled=p.cash<state.debt.amount;
+   controls.append(button(state.rules.mortgage?'Hipotecar / vender':'Vender mejoras',debtProperties),button('Negociar',debtTrade));
    controls.append(button('Declarar quiebra',()=>open('Confirmar quiebra',
-    el('p','Perderás tus bienes y quedarás fuera de la partida.'),
+    el('p','Tus propiedades volverán a estar a la venta y quedarás fuera de la partida.'),
     button('Declarar quiebra',async()=>{if(await action('bankrupt'))$('dialog').close();},'danger')),'danger'));
   }
  }
@@ -805,7 +837,7 @@ function offerBundle(player,recipient,bundle){
  for(const i of bundle.ids){
   const t=state.board[i], card=el('div',undefined,'offer-property');
   card.style.setProperty('--band',groupColor(t));
-  card.append(propertyIdentity(t),el('small',[t.price?money(t.price,true):'',state.assets[i].owner!==player.id?'Ya no pertenece a '+player.name:state.assets[i].mortgage?'Hipotecada':''].filter(Boolean).join(' · ')));
+  card.append(propertyIdentity(t),el('small',[t.price?money(t.price,true):'',state.assets[i].owner!==player.id?'Ya no pertenece a '+player.name:state.assets[i].mortgage?'Hipotecada · '+(state.mortgageLimit-state.assets[i].mortgageLaps)+' vueltas restantes':''].filter(Boolean).join(' · ')));
   section.append(card);
  }
  if(!bundle.cash&&!bundle.cards&&!bundle.ids.length)section.append(el('p','Sin aportes','muted'));
@@ -843,7 +875,7 @@ function trade(q,offer){
    if(a.owner!==p.id)return;
    const box=el('input');box.type='checkbox';
    const title=state.board[i], card=el('label',undefined,'trade-card'), identity=propertyIdentity(title);
-   if(a.mortgage)identity.querySelector('.property-identity-text').append(el('small','Hipotecada'));
+   if(a.mortgage)identity.querySelector('.property-identity-text').append(el('small','Hipotecada · '+(state.mortgageLimit-a.mortgageLaps)+' vueltas restantes'));
    card.append(identity,box);
    box.disabled=state.assets.some((asset,j)=>state.board[j].group===title.group&&asset.level>0);
    if(box.disabled)identity.querySelector('.property-identity-text').append(el('small','Grupo con edificios'));
@@ -925,7 +957,7 @@ function renderPortfolio(){
   else {const icon=el('span',symbols[t.type],'portfolio-icon');icon.setAttribute('aria-hidden','true');entry.append(icon);}
   const text=el('span',undefined,'portfolio-info');
   const rent=a.currentRent===0?money(0,true):t.type==='service'?a.currentRent+' × tirada':money(a.currentRent,true);
-  text.append(el('strong',t.name),el('small','Alquiler: '+rent+(a.mortgage?' · Hipotecada':me().jail?' · En cárcel':'')));
+  text.append(el('strong',t.name),el('small','Alquiler: '+rent+(a.mortgage?' · Hipotecada: '+(state.mortgageLimit-a.mortgageLaps)+' vueltas':me().jail?' · En cárcel':'')));
   entry.append(text);set.push(entry);
   groups.set(t.group,set);
  });

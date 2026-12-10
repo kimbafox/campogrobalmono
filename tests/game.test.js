@@ -365,7 +365,7 @@ test('A departure during a game releases assets and preserves turn and auction s
  r.offers=[{from:p.id,to:q.id}];
  game.leave(r,p);
  assert.equal(r.host,q.id);assert.equal(r.players[r.turn],q);
- assert.deepEqual(r.assets[1],{owner:null,level:0,mortgage:false});
+ assert.deepEqual(r.assets[1],{owner:null,level:0,mortgage:false,mortgageLaps:0});
  assert.equal(p.departed,true);assert.equal(p.out,true);assert.equal(r.offers.length,0);
  r.phase='auction';r.auction={i:3,bid:100,leader:s.id,until:Date.now()+7000};
  game.leave(r,s);
@@ -714,7 +714,66 @@ test('Debt blocks ending the turn until proceeds from a mortgage cover it',()=>{
  game.act(r,p,{action:'mortgage',i:1});game.act(r,p,{action:'settle'});
  assert.equal(r.phase,'end');assert.equal(p.cash,0);assert.equal(q.cash,1535);
 });
-test('Clock expiry, reserved time, team inheritance and victory',()=>{
+test('Debt pauses the clock until it is paid or bankruptcy is declared',()=>{
+ const {r,p,q}=match();fixedRoll(r);
+ p.cash=0;p.pos=1;game.act(r,p,{action:'roll'});
+ assert.equal(r.phase,'debt');assert.equal(r.debt.amount,150);
+ const now=Date.now();r.deadline=now-5000;r.baseEnd=now-5000;p.seen=now+60000;
+ game.tick(r,now+60000);assert.equal(r.phase,'debt');assert.equal(p.out,undefined);
+ assert.throws(()=>game.act(r,p,{action:'end'}),/Acción no disponible/);
+ r.debt.pausedAt=Date.now()-40000;p.cash=150;
+ game.act(r,p,{action:'settle'});
+ assert.equal(r.phase,'end');assert.ok(r.deadline>Date.now());assert.equal(p.cash,0);
+ assert.equal(q.cash,1500);
+});
+test('Mortgages expire on the fifth crossing and redeeming prevents forfeiture',()=>{
+ const {r,p,q}=match();fixedRoll(r);
+ r.assets[1].owner=p.id;r.assets[3].owner=p.id;
+ game.act(r,p,{action:'mortgage',i:1});
+ const lap=()=>{r.phase='roll';p.pos=37;game.act(r,p,{action:'roll'});};
+ lap();lap();assert.equal(r.assets[1].mortgageLaps,2);
+ game.act(r,p,{action:'mortgage',i:3});
+ lap();lap();
+ assert.equal(r.assets[1].mortgageLaps,4);assert.equal(r.assets[3].mortgageLaps,2);
+ game.act(r,p,{action:'offer',target:q.id,give:{ids:[1]}});
+ lap();
+ assert.deepEqual(r.assets[1],{owner:null,level:0,mortgage:false,mortgageLaps:0});
+ assert.equal(r.offers.length,0);assert.match(r.log.join(' '),/vencer su hipoteca/);
+ assert.equal(r.assets[3].owner,p.id);assert.equal(r.assets[3].mortgageLaps,3);
+ game.act(r,p,{action:'redeem',i:3});
+ assert.equal(r.assets[3].mortgage,false);assert.equal(r.assets[3].mortgageLaps,0);
+ lap();lap();assert.equal(r.assets[3].owner,p.id);
+});
+test('A mortgage keeps its remaining laps when traded and counts the new owner’s crossings',()=>{
+ const {r,p,q}=match();fixedRoll(r);
+ r.assets[1].owner=p.id;game.act(r,p,{action:'mortgage',i:1});
+ for(let n=0;n<4;n++){r.phase='roll';p.pos=37;game.act(r,p,{action:'roll'});}
+ game.act(r,p,{action:'offer',target:q.id,give:{ids:[1]}});
+ game.act(r,q,{action:'accept',id:r.offers[0].id});
+ assert.equal(r.assets[1].owner,q.id);assert.equal(r.assets[1].mortgageLaps,4);
+ r.turn=1;r.phase='roll';q.pos=37;game.act(r,q,{action:'roll'});
+ assert.equal(r.assets[1].owner,null);assert.equal(r.assets[1].mortgage,false);
+});
+test('A card advancing to Inicio counts as a mortgage lap',()=>{
+ const {r,p}=match();fixedRoll(r);r.assets[1].owner=p.id;
+ game.act(r,p,{action:'mortgage',i:1});
+ nextCard(r,'news','start');p.pos=4;game.act(r,p,{action:'roll'});
+ assert.equal(p.pos,0);assert.equal(r.assets[1].mortgageLaps,1);
+});
+test('Bankruptcy returns every property to the bank, even when a player is owed money',()=>{
+ const r=game.room('BANK');
+ const p=game.add(r,'a',{name:'Ada'},stats()),q=game.add(r,'b',{name:'Leo'},stats());
+ game.add(r,'c',{name:'Sol'},stats());game.act(r,p,{action:'start'});
+ r.assets[1].owner=p.id;r.assets[1].level=2;
+ r.assets[3].owner=p.id;r.assets[3].mortgage=true;r.assets[3].mortgageLaps=4;
+ p.cash=15;r.phase='debt';r.debt={amount:2000,to:q.id,next:'end'};
+ game.act(r,p,{action:'bankrupt'});
+ for(const i of [1,3])assert.deepEqual(r.assets[i],{owner:null,level:0,mortgage:false,mortgageLaps:0});
+ assert.equal(q.cash,1515);assert.equal(p.out,true);
+ fixedRoll(r);q.pos=38;game.act(r,q,{action:'roll'});
+ assert.equal(r.phase,'buy');game.act(r,q,{action:'buy'});assert.equal(r.assets[1].owner,q.id);
+});
+test('Clock expiry, reserved time, team bankruptcy and victory',()=>{
  const {r,p,q}=match();
  game.act(r,q,{action:'gift'});
  assert.equal(r.gifts[0],q.id);
@@ -726,7 +785,7 @@ test('Clock expiry, reserved time, team inheritance and victory',()=>{
  game.act(team,a,{action:'rules',teams:true});game.act(team,a,{action:'start'});
  team.assets[1].owner=a.id;team.phase='debt';team.debt={amount:2000};
  game.act(team,a,{action:'bankrupt'});
- assert.equal(team.assets[1].owner,b.id);assert.equal(team.turn,1);
+ assert.equal(team.assets[1].owner,null);assert.equal(team.turn,1);
  game.tick(team,team.deadline);assert.equal(team.players[team.turn],c);
  team.phase='debt';team.debt={amount:2000};
  game.act(team,c,{action:'bankrupt'});

@@ -252,6 +252,9 @@ dialog{color:#f7f2ff;background:#221c35;border-color:#a987ee;box-shadow:6px 6px 
 .trade-properties-title{font-size:.83rem}
 .offer-property{display:grid;gap:4px;padding:7px;border:1px solid #806c9a;border-inline-start:5px solid var(--band);border-radius:5px;background:#443359}
 .offer-property small{color:#e7daf6}
+.debt-property{display:grid;gap:7px;padding:9px;border:1px solid var(--line);border-radius:7px;background:#302647}
+.debt-partner{display:flex;align-items:center;gap:8px;text-align:left}
+.debt-balance{color:#ffb5c3;font-weight:800}
 .rents{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0}
 .rents dd{margin:0;text-align:right}
 #toast,#tradeAlert{background:#37265a;color:#f9f3ff;border:2px solid #af85ff;box-shadow:var(--shadow)}

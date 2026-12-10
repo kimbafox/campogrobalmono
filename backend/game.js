@@ -1,6 +1,7 @@
 const {randomInt} = require('node:crypto');
 const boards = require('./board');
 const currency = {name:'dólares', symbol:'$'};
+const mortgageLimit = 5;
 const money = amount => amount.toLocaleString('es')+' '+currency.name;
 const colors = ['#fb7185','#38bdf8','#facc15','#4ade80','#c084fc','#fb923c','#2dd4bf','#e2e8f0'];
 const tokens = [
@@ -53,7 +54,7 @@ const setPhase = (r, phase) => {r.phase=phase;};
 const begin = (r,now=Date.now()) => {
  const p=active(r); r.doubles=0; r.dice=[]; r.extra=false; r.gifts=[];
  r.baseEnd=now+r.rules.clock*1000; r.deadline=r.baseEnd+p.reserve*1000;
- if(p.pendingDebt){r.debt=p.pendingDebt.debt;r.dice=p.pendingDebt.dice;delete p.pendingDebt;setPhase(r,'debt');}
+ if(p.pendingDebt){r.debt=p.pendingDebt.debt;r.debt.pausedAt=now;r.dice=p.pendingDebt.dice;delete p.pendingDebt;setPhase(r,'debt');}
  else setPhase(r,'roll');
  log(r,'Turno de '+p.name+'.');
 };
@@ -64,6 +65,9 @@ function add(r,id,data,stats) {
  const p={id,name:'',color,icon:null,team:0, cash:r.rules.cash,pos:0,jail:0,vacation:0,cards:0,cardDecks:[],reserve:30,stats, friends:[],blocked:[]};
  customize(r,p,data); r.players.push(p); if(!r.host)r.host=p.id;
  log(r,p.name+' entró en la sala.'); return p;
+}
+function releaseAsset(asset) {
+ Object.assign(asset,{owner:null,level:0,mortgage:false,mortgageLaps:0});
 }
 function leave(r,p,now=Date.now()) {
  if(r.phase==='lobby') {
@@ -81,7 +85,7 @@ function leave(r,p,now=Date.now()) {
    delete p.pendingDebt;
    if(r.phase==='auction'&&r.auction.leader===p.id){r.auction.leader=null;r.auction.bid=0;}
    if(!p.out){
-    for(const asset of r.assets)if(asset.owner===p.id)Object.assign(asset,{owner:null,level:0,mortgage:false});
+    for(const asset of r.assets)if(asset.owner===p.id)releaseAsset(asset);
     for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
     p.cardDecks=[];p.cards=0;p.cash=0;p.out=true;
    }
@@ -168,12 +172,7 @@ function announceOwnership(r,before,purchase) {
 function bankrupt(r,p,creditor) {
  const teammate=r.rules.teams&&alive(r).find(q=>q!==p&&allied(r,p,q));
  const recipient=teammate||creditor;
- const before=completedGroups(r);
- for(const a of r.assets) if(a.owner===p.id) {
-  a.owner=recipient?.id||null;
-  if(!recipient) {a.level=0; a.mortgage=false;}
- }
- announceOwnership(r,before);
+ for(const a of r.assets)if(a.owner===p.id)releaseAsset(a);
  if(recipient) {recipient.cash+=p.cash; recipient.cards+=p.cards;recipient.cardDecks.push(...p.cardDecks);}
  else for(const deck of p.cardDecks)r.decks[deck].push(cardSets[deck].find(card=>card.effect==='pardon'));
  p.cardDecks=[];
@@ -186,7 +185,7 @@ function bankrupt(r,p,creditor) {
  } else finishTurn(r);
 }
 function pay(r,p,amount,to,next='end',pot=false) {
- if(p.cash<amount) {r.debt={amount,to:to?.id,pot,next}; setPhase(r,'debt'); return;}
+ if(p.cash<amount) {r.debt={amount,to:to?.id,pot,next,pausedAt:Date.now()}; setPhase(r,'debt'); return;}
  p.cash-=amount;
  if(to) {to.cash+=amount;log(r,p.name+' pagó '+money(amount)+' a '+to.name+'.');}
  else if(pot&&r.rules.jackpot) r.pot+=amount;
@@ -198,6 +197,20 @@ function move(r,p,steps) {
  if(steps>0&&from+steps>=r.board.length) {
   const salary=destination===0&&r.rules.doubleStart?400:200;
   p.cash+=salary;log(r,p.name+' cobró '+money(salary)+(destination===0?' al caer en Salida.':' al pasar por Salida.'));
+  const crossings=Math.floor((from+steps)/r.board.length), expired=[];
+  r.assets.forEach((asset,i)=>{
+   if(asset.owner!==p.id||!asset.mortgage)return;
+   asset.mortgageLaps+=crossings;
+   if(asset.mortgageLaps>=mortgageLimit){
+    releaseAsset(asset);expired.push(i);
+    log(r,p.name+' perdió '+r.board[i].name+' por vencer su hipoteca; vuelve a estar disponible.');
+   }
+  });
+  if(expired.length){
+   const before=r.offers.length;
+   r.offers=r.offers.filter(o=>![...o.give.ids,...o.get.ids].some(i=>expired.includes(i)));
+   if(r.offers.length<before)log(r,'Se cancelaron ofertas que incluían propiedades recuperadas por el banco.');
+  }
  }
  const movement=p.movement;
  for(let i=1;i<=Math.abs(steps);i++)movement.path.push((from+Math.sign(steps)*i+r.board.length)%r.board.length);
@@ -275,7 +288,10 @@ function tick(r,now=Date.now()) {
   if(winner&&winner.cash>=bid) {const before=completedGroups(r);winner.cash-=bid;r.assets[i].owner=leader;log(r,winner.name+' ganó la subasta por '+money(bid)+'.');announceOwnership(r,before,{player:winner.id,property:i});}
   else if(!leader)log(r,'La subasta de '+r.board[i].name+' terminó sin pujas.');
   r.auction=null; r.deadline=Math.max(r.deadline,now+10000);setPhase(r,'end');
- } else if(['roll','buy','end','debt'].includes(r.phase)) {
+ } else if(r.phase==='debt') {
+  const p=active(r);
+  if(offline(p,now)){p.pendingDebt={debt:r.debt,dice:r.dice};r.debt=null;log(r,p.name+' tiene una deuda pendiente hasta su regreso.');finishTurn(r,now);}
+ } else if(['roll','buy','end'].includes(r.phase)) {
   const p=active(r);
   const absent=Number.isFinite(p.seen)&&now-p.seen>=12000;
   if(absent&&!offline(p,now)){
@@ -289,9 +305,7 @@ function tick(r,now=Date.now()) {
    r.reconnectPause=null;
   }
   if(!offline(p,now)&&now<r.deadline)return;
-  if(r.phase==='debt'&&offline(p,now)){p.pendingDebt={debt:r.debt,dice:r.dice};r.debt=null;log(r,p.name+' tiene una deuda pendiente hasta su regreso.');finishTurn(r,now);}
-  else if(r.phase==='debt') bankrupt(r,p,player(r,r.debt.to));
-  else if(r.phase==='buy'&&r.rules.auction) auction(r,p.pos);
+  if(r.phase==='buy'&&r.rules.auction) auction(r,p.pos);
   else finishTurn(r,now);
  }
 }
@@ -313,10 +327,10 @@ function property(r,p,action,i) {
   a.level--; p.cash+=Math.floor(cost/2);
  } else if(action==='mortgage') {
   assert(r.rules.mortgage&&!a.mortgage&&levels.every(n=>!n),'Liquida las mejoras del grupo antes de hipotecar.');
-  a.mortgage=true;p.cash+=loan;
+  a.mortgage=true;a.mortgageLaps=0;p.cash+=loan;
  } else {
   assert(a.mortgage&&p.cash>=payoff,'No hay hipoteca o falta efectivo.');
-  a.mortgage=false;p.cash-=payoff;
+  a.mortgage=false;a.mortgageLaps=0;p.cash-=payoff;
  }
  log(r,p.name+' gestionó '+t.name+'.');
 }
@@ -376,7 +390,7 @@ function act(r,p,d) {
   assert(action==='start'&&r.players.length>=2,'Se necesitan al menos dos jugadores.');
   assert(!r.rules.teams||new Set(r.players.map(x=>x.team)).size===2,'Debe haber jugadores en ambos equipos.');
   for(const participant of r.players)participant.cash=r.rules.cash;
-  r.board=boards[r.rules.map]; r.assets=r.board.map(()=>({owner:null,level:0,mortgage:false}));
+  r.board=boards[r.rules.map]; r.assets=r.board.map(()=>({owner:null,level:0,mortgage:false,mortgageLaps:0}));
   r.decks=Object.fromEntries(Object.entries(cardSets).map(([type,cards])=>[type,shuffle(r,cards)]));begin(r);return;
  }
  assert(r.phase!=='finished'&&!p.out,'La partida o tu participación terminó.');
@@ -425,6 +439,9 @@ function act(r,p,d) {
   const debt=r.debt;
   if(action==='bankrupt') return bankrupt(r,p,player(r,debt.to));
   if(action==='settle'&&p.cash>=debt.amount) {
+   if(Number.isFinite(debt.pausedAt)){
+    const paused=Math.max(0,Date.now()-debt.pausedAt);r.baseEnd+=paused;r.deadline+=paused;
+   }
    r.debt=null;pay(r,p,debt.amount,player(r,debt.to),debt.next,debt.pot);
    if(debt.next==='release'){p.jail=0;p.movement={from:p.pos,path:[]};const sum=r.dice[0]+r.dice[1];move(r,p,sum);land(r,p,sum);}
    if(debt.next==='free'){p.jail=0;setPhase(r,'roll');}
@@ -433,4 +450,4 @@ function act(r,p,d) {
  }
  assert(false,'Acción no disponible o efectivo insuficiente.');
 }
-module.exports={colors,tokens,currency,reconnectGrace,room,add,leave,act,tick,rent};
+module.exports={colors,tokens,currency,mortgageLimit,reconnectGrace,room,add,leave,act,tick,rent};
