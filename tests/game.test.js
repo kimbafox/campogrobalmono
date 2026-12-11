@@ -395,6 +395,22 @@ test('Victory fanfare plays only when sound is enabled',()=>{
  assert.ok(events[6].time>events[0].time);
  assert.ok(events[6].frequency>events[0].frequency);
 });
+test('Successful game actions play their effects and failed actions stay silent',async()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('async function action('),app.indexOf('const me='));
+ const effects=[],errors=[];
+ const context=vm.createContext({
+  request:async(path,token,data)=>{if(data.action==='sell')throw new Error('No disponible');return {};},
+  playEffect:name=>effects.push(name),render:()=>{},alertText:message=>errors.push(message),resetSession:()=>{}
+ });
+ const action=vm.runInContext("let session={code:'TEST',token:'token'},busy=false,state;\n"+source+'\naction',context);
+ assert.equal(await action('build'),true);
+ assert.equal(await action('accept'),true);
+ assert.equal(await action('chat'),true);
+ assert.equal(await action('sell'),false);
+ assert.deepEqual(effects,['build','trade']);
+ assert.deepEqual(errors,['No disponible']);
+});
 test('Jail animation walks to the arrest corner, pauses, then transfers directly',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
  const source=app.slice(app.indexOf('function animatePiece('),app.indexOf('function turnIndicatorPlacement('));
@@ -450,12 +466,7 @@ test('Network room shares state between clients, restricts actions, and serves f
  assert.match(script.headers.get('content-type'),/^text\/javascript/);
  const scriptText=await script.text();
  assert.match(scriptText,/\/api\/room/);assert.doesNotMatch(scriptText,/12 casillas|Patrimonio latinoamericano/);
- assert.match(scriptText,/\/musica-partida\.wav/);
- const music=await fetch(root+'/musica-partida.wav'),musicData=Buffer.from(await music.arrayBuffer());
- assert.equal(music.status,200);assert.equal(music.headers.get('content-type'),'audio/wav');
- assert.equal(musicData.toString('ascii',0,4),'RIFF');assert.equal(musicData.toString('ascii',8,12),'WAVE');
- assert.ok(musicData.length>44);
- assert.equal((await fetch(root+'/musica-partida.ogg')).status,404);
+ assert.doesNotMatch(scriptText,/musica-partida|syncMusic/);
  assert.equal(dice.status,200);
  assert.match(dice.headers.get('content-type'),/^text\/javascript/);
  const image=await fetch(root+'/jugadores/'+game.tokens[0].id+'.png');

@@ -36,7 +36,7 @@ Para probar con dos jugadores en la misma computadora, abre una ventana normal y
 - El tablero se ajusta al espacio disponible para verse completo; en Potencias Mundiales, «Vista completa» restablece el tamaño y los botones +/− permiten ampliarlo y recorrerlo. En celulares, gira el dispositivo a horizontal para jugar y usa «Acciones», «Jugadores», «Chat» y «Prop.» para cambiar de panel. En vertical, el panel elegido aparece debajo del tablero.
 - Una flecha del color del jugador en turno aparece fuera del tablero y sigue su ficha.
 - Usa «Mis propiedades» para revisar tus títulos y las acciones disponibles, como construir, vender o hipotecar. «Negociar» permite proponer intercambios; las ofertas pendientes aparecen en «Intercambios».
-- «Registro» muestra las jugadas y «Chat global» permite conversar. El botón de sonido activa o silencia la música y los efectos; «Salir» abandona la sala.
+- «Registro» muestra las jugadas y «Chat global» permite conversar. El botón de sonido activa o silencia los efectos; «Salir» abandona la sala.
 
 ### Cómo se juega
 
@@ -58,7 +58,7 @@ Para probar con dos jugadores en la misma computadora, abre una ventana normal y
 - El panel «Mis propiedades» agrupa tus títulos por color y ofrece botones directos para comprar o vender casas y hoteles, hipotecar o deshipotecar durante tu turno. Las acciones no disponibles están desactivadas; abre la propiedad para consultar los requisitos. Durante una deuda, «Hipotecar / vender» permite reunir dinero y «Negociar» abre los intercambios. Se muestra el saldo que quedaría tras pagar; al reunir el importe se habilita «Pagar deuda».
 - El catálogo de fichas está en la sala de espera e incluye Ángel, Guerrera, Maga y Sonic. Los dados usan animaciones 3D y respetan la preferencia de movimiento reducido. Si la animación falla, se muestran dados simples con el resultado del servidor.
 - Las fichas se desplazan por el tablero al cambiar de casilla; si varias coinciden, se muestran superpuestas. Al caer en «Ir a la cárcel» completan el recorrido, se detienen brevemente y después viajan a la cárcel. Allí se separan los presos de quienes están de visita. Con movimiento reducido se colocan directamente en su destino.
-- Durante la partida suena a volumen bajo una melodía instrumental original en bucle (`frontend/musica-partida.wav`); el botón de sonido también silencia los efectos. Si el navegador bloquea la reproducción automática, toca el tablero para activarla.
+- Las acciones de la partida tienen efectos de sonido, sin música de fondo. El botón de sonido permite silenciarlos.
 - Las tarjetas de lugares, aeropuertos y países intentan cargar fotografías libres de Wikimedia Commons al abrirse y muestran su autor y licencia. Para los países se usa una imagen de una ciudad representativa; las empresas ficticias del mapa mundial usan fotografías ilustrativas de infraestructura. Necesitan conexión a Internet.
 
 - El anfitrión puede cambiar de mapa en «Configurar partida» antes de iniciar, siempre que entren todos los jugadores presentes. Clásico tiene 40 casillas y 22 terrenos; Continental, 48 casillas y 28 terrenos; Potencias Mundiales, 64 casillas y 40 terrenos. El mapa no se puede cambiar después de iniciar. Los grupos determinan la construcción y los alquileres. En equipos, cada participante asigna su equipo desde «Elegir ficha y equipo».

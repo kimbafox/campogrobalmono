@@ -63,9 +63,6 @@ const photoArticles={
 const photoCache=new Map();
 let state, session, feed='history', busy=false, polling=false, sound=true, audio, toastTimer, lastPlayerName='', serverClockOffset=0;
 const serverNow=()=>Date.now()+serverClockOffset;
-const music=new Audio('/musica-partida.wav');
-music.loop=true;music.volume=.035;music.preload='none';
-let musicPending=false,musicBlocked=false,musicAwaitingGesture=false;
 let diceRenderer, diceRendererReady, dice3dFailed=false, diceRequestId=0;
 let balanceRoom='';
 const lastBalances=new Map(), balanceChanges=new Map(), balanceDuration=1800;
@@ -239,7 +236,8 @@ async function action(actionName,data={}) {
  busy=true;
  try {
   state=await request('/api/room?code='+session.code,session.token,{...data,action:actionName});
-  if(['roll','buy','bid'].includes(actionName))playEffect(actionName);
+  const effects={roll:'roll',buy:'buy',bid:'bid',start:'start',end:'turn',reroll:'turn',build:'build',sell:'money',mortgage:'money',redeem:'money',settle:'money',repayLoan:'money',takeLoan:'money',accept:'trade',offer:'trade',rob:'roll'};
+  if(effects[actionName])playEffect(effects[actionName]);
   render();return true;
  } catch(e){if(e.status===401)resetSession();alertText(e.message);return false;} finally{busy=false;}
 }
@@ -269,23 +267,13 @@ $('share').onclick=async()=>{
  try{await navigator.clipboard.writeText(location.href);alertText('Enlace copiado · '+state.code);}
  catch{const input=el('input');input.value=location.href;input.readOnly=true;open('Comparte el enlace',input);input.select();}
 };
-function syncMusic(){
- if(!sound||!state?.board||state.phase==='finished'){
-  music.pause();return;
- }
- if(musicPending||musicBlocked||!music.paused)return;
- musicPending=true;
- music.play().catch(err=>{
-  if(!sound||!state?.board||state.phase==='finished')return;
-  musicBlocked=true;musicAwaitingGesture=err.name==='NotAllowedError';
-  alertText(musicAwaitingGesture?'Toca el tablero para activar la música.':'No se pudo reproducir la música de la partida.');
- }).finally(()=>{musicPending=false;if(!sound||!state?.board||state.phase==='finished')music.pause();});
-}
 function playEffect(kind){
  if(!sound||!window.AudioContext)return;
  audio ||= new AudioContext();
  if(audio.state==='suspended')audio.resume().catch(()=>alertText('No se pudieron activar los efectos de sonido.'));
- const notes=kind==='victory'?[523,659,784,1047,784,1047,1319]:kind==='buy'?[523,784]:kind==='bid'?[660]:[260,340,420];
+ const melodies={victory:[523,659,784,1047,784,1047,1319],buy:[523,784],bid:[660],roll:[260,340,420],start:[392,523,659],turn:[440,554],build:[330,440,660],money:[784,988],trade:[523,659,523]};
+ const notes=melodies[kind];
+ if(!notes)return;
  const start=audio.currentTime,step=kind==='victory' ? .14 : .09,duration=kind==='victory' ? .3 : .18;
  notes.forEach((frequency,i)=>{
   const tone=audio.createOscillator(),volume=audio.createGain(),at=start+i*step;
@@ -296,16 +284,12 @@ function playEffect(kind){
  });
 }
 $('sound').onclick=()=>{
- sound=!sound;musicBlocked=false;musicAwaitingGesture=false;
+ sound=!sound;
  $('sound').textContent=sound?'🔊':'🔇';
  $('sound').setAttribute('aria-pressed',String(sound));
- $('sound').setAttribute('aria-label',sound?'Silenciar música y efectos':'Activar música y efectos');
- $('sound').title=sound?'Silenciar música y efectos':'Activar música y efectos';
- syncMusic();
+ $('sound').setAttribute('aria-label',sound?'Silenciar efectos de sonido':'Activar efectos de sonido');
+ $('sound').title=sound?'Silenciar efectos de sonido':'Activar efectos de sonido';
 };
-document.addEventListener('pointerdown',()=>{
- if(musicBlocked&&musicAwaitingGesture&&sound&&state?.board&&state.phase!=='finished'){musicBlocked=false;musicAwaitingGesture=false;syncMusic();}
-});
 function select(values,current) {
  const s=el('select');
  for(const [value,label] of values){const o=el('option',label);o.value=value;o.selected=String(current)===String(value);s.append(o);}
@@ -509,6 +493,9 @@ function drawBoard() {
    if(t.type==='city'){
     const face=el('span',undefined,'city-face'),flag=flagImage(t.country,'city-flag','');
     name.className='city-name'+(t.name.length>12?' long':'');price.className='city-price';
+    const words=t.name.split(/\s+/);
+    b.style.setProperty('--name-word-length',Math.max(...words.map(word=>word.length)));
+    b.style.setProperty('--name-words',words.length);
     if(ownerMark)face.append(ownerMark);
     face.append(name,price);b.append(face,flag);
    }else{
@@ -1443,7 +1430,6 @@ $('closeVictory').onclick=()=>$('victory').close();
 $('victory').addEventListener('close',()=>$('victory').hidden=true);
 let lastMatch='',lastLobby='';
 function render() {
- syncMusic();
  $('home').hidden=!!state;$('toolbar').hidden=!state;$('lobby').hidden=state?.phase!=='lobby';$('match').hidden=!state?.board;
  if(!state||state.phase!=='auction')$('auctionPanel').hidden=true;
  if(!state){
