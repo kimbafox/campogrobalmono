@@ -1286,10 +1286,18 @@ test('World economy applies its own salary, rents and mandatory property rules',
  assert.equal(p.cash,3500);assert.equal(r.rules.jailBail,100);
  for(const i of [8,24,40,56]){r.assets[i].owner=q.id;assert.equal(game.rent(r,i,7),50*2**([8,24,40,56].indexOf(i)));}
  for(const i of [13,21,37,53]){r.assets[i].owner=q.id;assert.equal(game.rent(r,i,7),28*([13,21,37,53].indexOf(i)+1));}
- fixedRoll(r);p.pos=61;game.act(r,p,{action:'roll'});assert.equal(p.pos,0);assert.equal(p.cash,3900);
+ fixedRoll(r);p.pos=61;game.act(r,p,{action:'roll'});assert.equal(p.pos,0);assert.equal(p.cash,4500);
  const lobby=game.room('RULE','world'),host=game.add(lobby,'a',{name:'A'},stats());
  game.act(lobby,host,{action:'rules',even:false,mortgage:false,auction:false});
  assert.equal(lobby.rules.even,true);assert.equal(lobby.rules.mortgage,true);assert.equal(lobby.rules.auction,true);
+});
+test('World start pays $1000 on passing or landing and respects double start',()=>{
+ for(const [pos,doubleStart,expected] of [[61,false,4500],[62,false,4500],[61,true,5500],[62,true,4500]]){
+  const {r,p}=worldMatch();r.rules.doubleStart=doubleStart;fixedRoll(r);p.pos=pos;
+  game.act(r,p,{action:'roll'});assert.equal(p.cash,expected);
+ }
+ const {r,p}=worldMatch();fixedRoll(r);p.pos=7;nextCard(r,'news','start');
+ game.act(r,p,{action:'roll'});assert.equal(p.pos,0);assert.equal(p.cash,4500);
 });
 test('World loans support partial payments and become due on the third start crossing',()=>{
  const {r,p}=worldMatch();fixedRoll(r);p.pos=23;game.act(r,p,{action:'roll'});
@@ -1300,32 +1308,25 @@ test('World loans support partial payments and become due on the third start cro
  for(let lap=1;lap<=3;lap++){
   r.phase='roll';p.pos=61;p.cash=0;fixedRoll(r);game.act(r,p,{action:'roll'});
   assert.equal(p.loan.remainingLaps,3-lap);assert.equal(p.laps,lap);
-  if(lap<3){assert.equal(r.phase,'end');assert.equal(p.cash,400);}
+  if(lap<3){assert.equal(r.phase,'end');assert.equal(p.cash,1000);}
  }
- assert.equal(r.phase,'debt');assert.equal(p.loan.status,'due');assert.equal(r.debt.amount,800);assert.equal(p.cash,400);
- assert.throws(()=>game.act(r,p,{action:'roll'}),/Acción no disponible/);
- game.act(r,p,{action:'repayLoan',amount:100});assert.equal(r.debt.amount,700);assert.equal(p.cash,300);
- p.cash=700;game.act(r,p,{action:'settle'});
- assert.equal(p.cash,0);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'end');assert.equal(p.pos,0);
+ assert.equal(p.cash,200);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'end');assert.equal(p.pos,0);
  assert.ok(r.transactions.some(t=>t.player===p.id&&t.operation==='repayLoan'));
 });
 test('A due loan is paid before resolving the destination and jail does not count as a lap',()=>{
  const {r,p,q}=worldMatch();fixedRoll(r);p.pos=23;game.act(r,p,{action:'roll'});game.act(r,p,{action:'takeLoan',amount:100});
  p.laps=2;p.loan.remainingLaps=1;p.cash=0;p.pos=62;r.phase='roll';fixedRoll(r);
  game.act(r,p,{action:'roll'});
- assert.equal(p.pos,1);assert.equal(p.cash,300);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'buy');
+ assert.equal(p.pos,1);assert.equal(p.cash,900);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'buy');
  p.pos=26;r.phase='roll';fixedRoll(r);game.act(r,p,{action:'roll'});r.random=()=>1;
  const laps=p.laps;game.act(r,p,{action:'rob',amount:200,target:q.id});
  assert.equal(p.jail,3);assert.equal(p.laps,laps);assert.equal(r.phase,'end');
 });
-test('Paying an overdue loan resumes landing and creates any subsequent tax debt separately',()=>{
+test('A due loan is paid before a subsequent tax on landing',()=>{
  const {r,p}=worldMatch();p.pos=23;fixedRoll(r);game.act(r,p,{action:'roll'});game.act(r,p,{action:'takeLoan',amount:500});
  p.laps=2;p.loan.remainingLaps=1;p.cash=0;p.pos=62;r.phase='roll';fixedRoll(r,2,5);
  game.act(r,p,{action:'roll'});
- assert.equal(r.debt.amount,500);assert.equal(p.cash,400);assert.equal(p.pos,5);
- p.cash=500;game.act(r,p,{action:'settle'});
- assert.equal(p.loan.status,'paid');assert.equal(r.phase,'debt');assert.equal(r.debt.reason,'Impuesto municipal');assert.equal(r.debt.amount,150);
- p.cash=150;game.act(r,p,{action:'settle'});assert.equal(r.phase,'end');assert.equal(p.cash,0);
+ assert.equal(p.pos,5);assert.equal(p.loan.status,'paid');assert.equal(r.phase,'end');assert.equal(p.cash,350);
 });
 test('World loan requires valid payments and cannot be duplicated or avoided through trades',()=>{
  const {r,p,q}=worldMatch();fixedRoll(r);p.pos=23;game.act(r,p,{action:'roll'});game.act(r,p,{action:'takeLoan',amount:500});

@@ -210,7 +210,7 @@ function move(r,p,steps) {
  const from=p.pos, destination=((from+steps)%r.board.length+r.board.length)%r.board.length;
  if(steps>0&&from+steps>=r.board.length) {
   const crossings=Math.floor((from+steps)/r.board.length), expired=[];
-  const salary=(r.rules.map==='world'?400:200)*(destination===0&&r.rules.doubleStart?2:1);
+  const salary=(r.rules.map==='world'?1000:200)*(destination===0&&r.rules.doubleStart?2:1);
   p.cash+=salary*crossings;log(r,p.name+' cobró '+money(salary*crossings)+(destination===0?' al caer en Salida.':' al pasar por Salida.'));
   if(r.rules.map==='world'){
    p.laps+=crossings;

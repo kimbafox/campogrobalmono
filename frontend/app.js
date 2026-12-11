@@ -373,6 +373,15 @@ function renderLobby(){
   cell.title=[tile.name,tile.country].filter(Boolean).join(' · ');cell.setAttribute('aria-label',cell.title);
   return cell;
  }));
+ $('lobbyTokens').replaceChildren(...state.players.map(p=>{
+  const image=tokenImage(p.icon,''),control=button('',()=>{
+   image.classList.remove('jumping');void image.offsetWidth;image.classList.add('jumping');
+  },'lobby-token');
+  control.style.setProperty('--token',p.color);
+  control.setAttribute('aria-label','Hacer saltar la ficha de '+p.name);
+  image.addEventListener('animationend',()=>image.classList.remove('jumping'));
+  control.append(image,el('span',p.name));return control;
+ }));
  $('lobbyPlayers').replaceChildren(...state.players.map(p=>{
   const row=el('div',undefined,'person'), details=el('div',undefined,'lobby-player-info');
   details.append(el('strong',p.name),el('small',(p.id===state.host?'Anfitrión · ':'')+(p.online?'Conectado':p.away?'Turnos omitidos':'Reconectando')+(state.rules.teams?(p.team?' · Noche':' · Alba'):'')));
@@ -753,7 +762,7 @@ function property(i) {
    content.append(propertyControls(i,()=>property(i)));
   }
  } else {
-  const salary=state.rules.map==='world'?400:200;
+  const salary=state.rules.map==='world'?1000:200;
   const descriptions={start:'Cobra '+money(salary)+' al pasar o caer en Salida.'+(state.rules.doubleStart?' Al caer exactamente cobras '+money(salary*2)+'.':''),jail:'Si llegas normalmente, estás de visita. Si te envían preso, tienes tres intentos para sacar dobles; también puedes pagar '+money(state.rules.jailBail)+' o usar un salvoconducto. Mientras estés preso no cobras alquileres.',rest:'Recoge el bote acumulado de '+money(state.pot,true)+' y pierde tu siguiente turno.',arrest:'Ve directamente a la cárcel y termina tu turno sin cobrar por Salida.',news:'Roba una carta de Suerte y cumple su efecto.',fund:'Roba una carta de Arca comunal y cumple su efecto. Los pagos de sus cartas se acumulan en el bote de Vacaciones.',tax:'Paga '+money(t.amount)+' de impuesto.',robbery:'Puedes intentar robar $200 o $500: un dado par tiene éxito; uno impar te envía a la cárcel. Si intentaste $500, además pagas una multa de $200.',loan:'Puedes pedir $100, $500 o $1000 sin intereses y devolverlo durante las próximas tres vueltas.'};
   summary.append(el('p',descriptions[t.type]));
  }
@@ -1047,7 +1056,7 @@ async function drawDice3d(values,key){
     color_spotlight:0xffffff,
     color_ambient:0xffffff,
     color_ground:0xaaaaaa,
-    baseScale:Math.min(tray.clientWidth,tray.clientHeight)*.6,
+    baseScale:Math.min(tray.clientWidth,tray.clientHeight)*.4,
     light_intensity:8,
     sounds:false,
     shadows:true

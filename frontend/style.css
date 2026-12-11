@@ -187,7 +187,7 @@ dialog{color:#f7f2ff;background:#221c35;border-color:#a987ee;box-shadow:6px 6px 
 .property-group{width:fit-content;padding:5px 9px;border:2px solid #100d1a;border-left:9px solid var(--band);background:#453562;color:#fff;font-size:.78rem;font-weight:800}
 .rents{padding:10px;border:2px solid #695482;border-radius:6px;background:#302647}
 .rents dt{color:#f7f2ff}
-.die-shell{--die:clamp(35px,4.8vw,54px);display:block;width:var(--die);height:var(--die)}
+.die-shell{--die:clamp(26px,3.4vw,40px);display:block;width:var(--die);height:var(--die)}
 .die-cube,.face{display:block;width:100%;height:100%}
 .die-cube{position:relative;transform-style:preserve-3d;transform:rotateX(var(--x)) rotateY(var(--y));animation:tumble .6s cubic-bezier(.2,.6,.33,1) both}
 .face{position:absolute;inset:0;border:2px solid #bca3ff;border-radius:6px;background:#f5edff;color:#31224e;text-align:center;line-height:calc(var(--die) - 4px);font-size:calc(var(--die) * .82);backface-visibility:hidden}
@@ -465,6 +465,12 @@ dialog{color:#f7f2ff;background:#221c35;border-color:#a987ee;box-shadow:6px 6px 
 .lobby-tile-news{background:#ff9c5e}.lobby-tile-fund{background:#76c5f3}.lobby-tile-tax{background:#ef8290}
 .lobby-board-center{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;padding:12px;background:radial-gradient(circle,#49336b,#241c37);color:#e6d3ff;text-align:center;font-size:clamp(.65rem,2vw,1.3rem);font-weight:1000;letter-spacing:.04em}
 .lobby-board-center span{font-size:.8em;font-weight:650}
+.lobby-tokens{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.lobby-token{display:grid;justify-items:center;gap:4px;min-width:64px;max-width:110px;padding:8px 6px;border-color:var(--token);background:#302647;font-size:.75rem;overflow-wrap:anywhere}
+.lobby-token img{width:50px;height:50px;object-fit:contain;filter:drop-shadow(0 3px 3px #100d1a80)}
+.lobby-token img.jumping{animation:lobby-token-jump .5s ease-in-out}
+@keyframes lobby-token-jump{0%,100%{transform:translateY(0)}45%{transform:translateY(-16px)}}
+@media(prefers-reduced-motion:reduce){.lobby-token img.jumping{animation:none}}
 .tile.corner.tile-jail{justify-content:flex-start;gap:1px;padding:3px}
 .tile-jail .corner-art{width:28%;height:22%;min-height:0}
 .tile-jail>strong{font-size:clamp(.5rem,.7vw,.75rem)}
