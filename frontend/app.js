@@ -421,17 +421,6 @@ function renderLobby(){
  }
 }
 let boardCode, previousPositions=new Map();
-let boardZoom=1;
-function setBoardZoom(value){
- boardZoom=Math.max(1,Math.min(2,value));
- $('board').style.setProperty('--board-zoom',boardZoom);
- $('board').classList.toggle('zoomed',boardZoom>1);
- $('zoomLevel').textContent=Math.round(boardZoom*100)+'%';
- $('zoomOut').disabled=boardZoom===1;$('zoomIn').disabled=boardZoom===2;
-}
-$('zoomOut').onclick=()=>setBoardZoom(boardZoom-.5);
-$('zoomIn').onclick=()=>setBoardZoom(boardZoom+.5);
-$('zoomFit').onclick=()=>{setBoardZoom(1);$('boardViewport').scrollTo(0,0);};
 const movingPieces=new Map();
 const compactScreen=matchMedia('(max-width:760px), (max-height:600px) and (orientation:landscape)');
 let mobileChatOpened=false;
@@ -481,7 +470,7 @@ function drawBoard() {
  if(boardCode!==state.code||board.querySelectorAll('.tile').length!==state.board.length) {
   for(const animation of movingPieces.values())animation.cancel();
   movingPieces.clear();previousPositions=new Map();
-  boardCode=state.code;setBoardZoom(1);board.querySelectorAll('.tile').forEach(b=>b.remove());board.style.setProperty('--side',n-1);
+  boardCode=state.code;board.querySelectorAll('.tile').forEach(b=>b.remove());board.style.setProperty('--side',n-1);
   if(!compactScreen.matches)$('center').style.gridArea='2 / 2 / '+(n+1)+' / '+(n+1);
   const mobileSpaces=$('mobileSpaces');mobileSpaces.replaceChildren();
   state.board.forEach((t,i)=>{
@@ -1277,6 +1266,18 @@ function financialPanel(){
  }
  open('Panel financiero',content);
 }
+function renderTurnCard(){
+ const player=state.phase==='finished'?null:state.players[state.turn];
+ $('turnCard').hidden=!player;
+ if(!player)return;
+ const portrait=$('turnPortrait'),stage=$('turnCelebration');
+ if(stage.dataset.icon!==player.icon){
+  stage.dataset.icon=player.icon;portrait.src='/jugadores/'+player.icon+'.png';
+ }
+ $('turnName').textContent=player.name;
+ const count=state.assets.filter(asset=>asset.owner===player.id).length;
+ $('turnProperties').textContent=count+' '+(count===1?'propiedad':'propiedades');
+}
 function roster() {
  $('players').replaceChildren(...state.players.map(p=>{
   const row=el('div',undefined,'player-row');
@@ -1449,12 +1450,11 @@ function render() {
  }
  if(!state.board){const signature=JSON.stringify(state);if(lastLobby!==signature){lastLobby=signature;renderLobby();}return;}
  $('match').classList.toggle('world-mode',state.rules.map==='world');
- $('boardTools').hidden=state.rules.map!=='world';
  $('centerCode').textContent='Sala · '+state.code;
  const signature=JSON.stringify(state);
  if(lastMatch===signature){updateClock();return;}
  lastMatch=signature;
- trackBalances();drawBoard();renderSpeech();moves();renderAuction();roster();renderFeed();renderAnnouncements();syncSpecialDialog();
+ trackBalances();drawBoard();renderSpeech();moves();renderAuction();renderTurnCard();roster();renderFeed();renderAnnouncements();syncSpecialDialog();
  maybeShowVictory();
 }
 setInterval(poll,850);setInterval(updateClock,250);setInterval(refreshRoomList,5000);poll();void refreshRoomList();

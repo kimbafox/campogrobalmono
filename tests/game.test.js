@@ -369,6 +369,22 @@ test('Property owner watermark follows transfers and disappears when released',(
  sync(mark,null);assert.equal(mark.hidden,true);
  sync(mark,{icon:'perro'});assert.equal(mark.hidden,false);assert.equal(mark.src,'/jugadores/perro.png');
 });
+test('Turn card follows the active player and their owned properties',()=>{
+ const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
+ const source=app.slice(app.indexOf('function renderTurnCard()'),app.indexOf('function roster()'));
+ const nodes=Object.fromEntries(['turnCard','turnPortrait','turnCelebration','turnName','turnProperties'].map(id=>[id,{dataset:{}}]));
+ const state={phase:'roll',turn:0,players:[{id:'a',name:'Ada',icon:'ficha_rosa'},{id:'b',name:'Leo',icon:'sonic'}],assets:[{owner:'a'},{owner:'b'},{owner:null}]};
+ const render=vm.runInNewContext(source+'\nrenderTurnCard',{state,$:id=>nodes[id]});
+ render();
+ assert.equal(nodes.turnCard.hidden,false);assert.equal(nodes.turnName.textContent,'Ada');
+ assert.equal(nodes.turnProperties.textContent,'1 propiedad');
+ assert.equal(nodes.turnPortrait.src,'/jugadores/ficha_rosa.png');
+ state.assets[2].owner='a';render();assert.equal(nodes.turnProperties.textContent,'2 propiedades');
+ state.turn=1;state.assets[1].owner=null;render();
+ assert.equal(nodes.turnName.textContent,'Leo');assert.equal(nodes.turnProperties.textContent,'0 propiedades');
+ assert.equal(nodes.turnCelebration.dataset.icon,'sonic');assert.equal(nodes.turnPortrait.src,'/jugadores/sonic.png');
+ state.phase='finished';render();assert.equal(nodes.turnCard.hidden,true);
+});
 test('Turn indicator points inward from the nearest board edge',()=>{
  const app=readFileSync(join(__dirname,'..','frontend','app.js'),'utf8');
  const source=app.slice(app.indexOf('function turnIndicatorPlacement('),app.indexOf('let turnFrame='));
