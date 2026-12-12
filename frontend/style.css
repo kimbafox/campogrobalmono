@@ -819,13 +819,6 @@ body:has(#home:not([hidden])){background:radial-gradient(1px 1px at 15px 20px,#f
   #dice{height:clamp(55px,27cqh,150px)}
   #diceResult{font-size:clamp(.65rem,3cqh,.85rem)}
   #moves button{padding:clamp(4px,1.4cqh,9px);font-size:clamp(.7rem,3cqh,1rem)}
-  #center:has(.buy-state){display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-template-areas:"code code" "status dice" "status result" "moves moves";gap:4px}
-  #center:has(.buy-state) #centerCode{grid-area:code}
-  #center:has(.buy-state) #status{grid-area:status}
-  #center:has(.buy-state) #dice{grid-area:dice}
-  #center:has(.buy-state) #diceResult{grid-area:result}
-  #center:has(.buy-state) #moves{grid-area:moves}
-  #center:has(.buy-state) #recent{display:none}
   @container (max-height:440px){#recent{display:none}}
  }
  @media(max-height:600px) and (orientation:landscape){
@@ -857,8 +850,16 @@ body:has(#home:not([hidden])){background:radial-gradient(1px 1px at 15px 20px,#f
  .game .table{grid-column:2;display:flex;flex-direction:column;align-items:center;overflow:hidden;padding:0}
  .game .roster{grid-column:3;align-content:start;overflow-y:auto}
  .game .feed{height:auto;min-height:0}
- #boardViewport{flex:none;width:min(100%,calc(100dvh - 100px));max-height:calc(100dvh - 100px);padding:18px}
- #board{grid-template-columns:1.8fr repeat(var(--side,9),1fr) 1.8fr;grid-template-rows:1.8fr repeat(var(--side,9),1fr) 1.8fr}
+ #boardViewport{flex:none;width:min(100%,calc(100dvh - 100px));aspect-ratio:1;max-height:calc(100dvh - 100px);padding:18px;scrollbar-gutter:stable}
+ #board{grid-template-columns:minmax(0,1.8fr) repeat(var(--side,9),minmax(0,1fr)) minmax(0,1.8fr);grid-template-rows:minmax(0,1.8fr) repeat(var(--side,9),minmax(0,1fr)) minmax(0,1.8fr)}
+ #center{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-areas:"code code" "status dice" "status result" "moves moves" "recent recent";align-content:center;justify-items:center}
+ #centerCode{grid-area:code}
+ #status{grid-area:status;width:100%}
+ #dice{grid-area:dice;width:100%;max-width:220px}
+ #diceResult{grid-area:result}
+ #moves{grid-area:moves;justify-content:center;align-items:stretch;gap:6px;width:100%}
+ #moves button{max-width:100%;min-height:36px;padding:8px 12px;border-radius:8px;line-height:1.15;overflow-wrap:break-word}
+ #recent{grid-area:recent}
  .board-legend{margin:2px 0 0;text-align:center}
  .board-tools{margin-top:2px}
  .tile strong,.tile-country,.world-mode .tile.tile-robbery .tile-price,.world-mode .tile.tile-loan .tile-price{overflow-wrap:normal;word-break:normal}
